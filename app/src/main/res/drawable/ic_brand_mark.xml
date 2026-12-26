@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- In-app mark. One color, so Compose can tint it for light and dark themes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108"
+    android:tint="#FF000000">
+    <group
+        android:pivotX="54"
+        android:pivotY="54"
+        android:scaleX="1.5"
+        android:scaleY="1.5">
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M53,37C45,32 35,30 26,32L26,71C35,69 45,71 53,76Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M55,37C63,32 73,30 82,32L82,71C73,69 63,71 55,76Z" />
+        <path
+            android:fillColor="#FF000000"
+            android:pathData="M64,33L73,33L73,56L68.5,52L64,56Z" />
+    </group>
+</vector>

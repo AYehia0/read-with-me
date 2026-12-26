@@ -147,6 +147,7 @@ internal fun ReaderBottomBar(
     zoom: Int,
     onZoomOut: () -> Unit,
     onZoomIn: () -> Unit,
+    onResetZoom: () -> Unit = {},
     onGoToPage: () -> Unit = {}
 ) {
     Surface(
@@ -196,12 +197,30 @@ internal fun ReaderBottomBar(
                 IconButton(onClick = onZoomOut, enabled = zoom > 50) {
                     Icon(painterResource(R.drawable.ic_zoom_out), contentDescription = "Zoom out")
                 }
-                Text(
-                    text = "$zoom%",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFeatureSettings = "tnum"
+                // Tapping the percentage resets the zoom to 100%.
+                Surface(
+                    onClick = onResetZoom,
+                    shape = CircleShape,
+                    color = if (zoom == 100) {
+                        Color.Transparent
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                    contentColor = if (zoom == 100) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    modifier = Modifier.semantics { contentDescription = "Reset zoom to 100%" }
+                ) {
+                    Text(
+                        text = "$zoom%",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
-                )
+                }
                 IconButton(onClick = onZoomIn, enabled = zoom < 250) {
                     Icon(painterResource(R.drawable.ic_zoom_in), contentDescription = "Zoom in")
                 }

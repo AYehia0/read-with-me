@@ -521,6 +521,7 @@ fun PdfReaderScreen(
                             zoom = zoom,
                             onZoomOut = { zoom = (zoom - 25).coerceAtLeast(50) },
                             onZoomIn = { zoom = (zoom + 25).coerceAtMost(250) },
+                            onResetZoom = { zoom = 100 },
                             onGoToPage = {
                                 goToPageInput = (pageNumber + 1).toString()
                                 goToPageDialogVisible = true

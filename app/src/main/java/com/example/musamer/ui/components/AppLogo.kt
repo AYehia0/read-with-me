@@ -8,7 +8,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -22,10 +21,10 @@ internal fun AppLogo(modifier: Modifier = Modifier) {
         color = MaterialTheme.colorScheme.primaryContainer
     ) {
         Icon(
-            painter = painterResource(R.drawable.ic_launcher_foreground),
+            painter = painterResource(R.drawable.ic_brand_mark),
             contentDescription = stringResource(R.string.app_brand_name),
-            tint = Color.Unspecified,
-            modifier = Modifier.fillMaxSize().padding(2.dp)
+            tint = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier = Modifier.fillMaxSize().padding(5.dp)
         )
     }
 }

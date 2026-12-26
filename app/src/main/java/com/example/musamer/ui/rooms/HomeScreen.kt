@@ -41,10 +41,16 @@ import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.domain.repository.RoomRepository
+import com.example.musamer.ui.components.AppTopBar
+import com.example.musamer.ui.theme.ThemeToggleButton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private enum class HomeTab { ROOMS, LIBRARY, PROFILE }
+private enum class HomeTab(val label: String, val pageTitle: String, val iconRes: Int) {
+    ROOMS(label = "Rooms", pageTitle = "Rooms", iconRes = R.drawable.ic_rooms),
+    LIBRARY(label = "Library", pageTitle = "My library", iconRes = R.drawable.ic_library),
+    PROFILE(label = "Profile", pageTitle = "Profile", iconRes = R.drawable.ic_person)
+}
 private const val HOME_SCREEN_LOG_TAG = "HomeScreen"
 private val USERNAME_PATTERN = Regex("^[a-zA-Z0-9_]{3,24}$")
 
@@ -136,43 +142,31 @@ fun HomeScreen(
         modifier = Modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            AppTopBar(
+                title = tab.pageTitle,
+                actions = {
+                    ThemeToggleButton(darkTheme = darkTheme, onToggle = onToggleTheme)
+                }
+            )
+        },
         bottomBar = {
             NavigationBar(
                 containerColor = MaterialTheme.colorScheme.surfaceContainer
             ) {
-                NavigationBarItem(
-                    selected = tab == HomeTab.ROOMS,
-                    onClick = { selectedTab = HomeTab.ROOMS.ordinal },
-                    icon = {
-                        Icon(
-                            painterResource(R.drawable.ic_rooms),
-                            contentDescription = "Rooms"
-                        )
-                    },
-                    label = { Text("Rooms") }
-                )
-                NavigationBarItem(
-                    selected = tab == HomeTab.LIBRARY,
-                    onClick = { selectedTab = HomeTab.LIBRARY.ordinal },
-                    icon = {
-                        Icon(
-                            painterResource(R.drawable.ic_library),
-                            contentDescription = "Library"
-                        )
-                    },
-                    label = { Text("Library") }
-                )
-                NavigationBarItem(
-                    selected = tab == HomeTab.PROFILE,
-                    onClick = { selectedTab = HomeTab.PROFILE.ordinal },
-                    icon = {
-                        Icon(
-                            painterResource(R.drawable.ic_person),
-                            contentDescription = "Profile"
-                        )
-                    },
-                    label = { Text("Profile") }
-                )
+                HomeTab.entries.forEach { entry ->
+                    NavigationBarItem(
+                        selected = tab == entry,
+                        onClick = { selectedTab = entry.ordinal },
+                        icon = {
+                            Icon(
+                                painterResource(entry.iconRes),
+                                contentDescription = entry.label
+                            )
+                        },
+                        label = { Text(entry.label) }
+                    )
+                }
             }
         },
         floatingActionButton = {
@@ -200,12 +194,9 @@ fun HomeScreen(
         when (tab) {
             HomeTab.ROOMS -> RoomsTabContent(
                 rooms = rooms,
-                profile = profile,
-                guestMode = guestMode,
-                darkTheme = darkTheme,
-                onToggleTheme = onToggleTheme,
                 innerPadding = innerPadding,
                 onRoomClick = { selectedRoomId = it },
+                onCreateRoom = openCreateRoom,
                 pendingInvitations = pendingRoomInvitations,
                 onRespondToInvitation = { invitationId, accept ->
                     scope.launch {
@@ -237,8 +228,6 @@ fun HomeScreen(
             HomeTab.PROFILE -> ProfileTabContent(
                 profile = profile,
                 guestMode = guestMode,
-                darkTheme = darkTheme,
-                onToggleTheme = onToggleTheme,
                 onRequestSignIn = onRequestSignIn,
                 innerPadding = innerPadding,
                 onEditProfile = {

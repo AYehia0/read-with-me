@@ -25,18 +25,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -57,7 +53,8 @@ import androidx.compose.ui.unit.dp
 import com.example.musamer.domain.model.BookWithProgress
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.repository.RoomRepository
-import com.example.musamer.ui.components.AppPageTitle
+import com.example.musamer.ui.components.EmptyStateCard
+import com.example.musamer.ui.components.SectionHeader
 import com.example.musamer.ui.reader.BookCoverImage
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -80,29 +77,10 @@ fun LibraryScreen(
         book.bookTitle.contains(query, ignoreCase = true) ||
             book.roomName.contains(query, ignoreCase = true)
     }
-    val bookCountLabel = if (matchingBooks.size == 1) "book" else "books"
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize().padding(innerPadding),
-        containerColor = MaterialTheme.colorScheme.background,
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
-                title = {
-                    AppPageTitle(pageTitle = "My Library")
-                }
-            )
-        }
-    ) { scaffoldPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(scaffoldPadding)
-        ) {
+    Box(
+        modifier = Modifier.fillMaxSize().padding(innerPadding)
+    ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
@@ -111,31 +89,9 @@ fun LibraryScreen(
                 ),
                 verticalArrangement = Arrangement.spacedBy(0.dp)
             ) {
-                // Header
                 item(key = "library_header") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 4.dp, bottom = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh
-                        ) {
-                            Text(
-                                text = "${matchingBooks.size} $bookCountLabel",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = "Your books",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
+                    Box(Modifier.padding(bottom = 12.dp)) {
+                        SectionHeader(title = "Your books", count = matchingBooks.size)
                     }
                 }
 
@@ -161,56 +117,19 @@ fun LibraryScreen(
 
                 if (allBooks.isEmpty()) {
                     item(key = "empty_library") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 48.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Text(
-                                    text = "Your library is empty",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "Create a room and add PDFs — they'll appear here.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        EmptyStateCard(
+                            title = "Your library is empty",
+                            body = "Create a room and add PDFs — they appear here.",
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
                     }
                 } else if (matchingBooks.isEmpty()) {
                     item(key = "no_matching_books") {
-                        Surface(
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                            shape = RoundedCornerShape(24.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Text(
-                                    text = "No matching books",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-                                Spacer(Modifier.height(6.dp))
-                                Text(
-                                    text = "Try another title or room name.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
+                        EmptyStateCard(
+                            title = "No matching books",
+                            body = "Try another title or room name.",
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
                     }
                 } else {
                     items(matchingBooks, key = { it.bookId }) { book ->
@@ -244,7 +163,6 @@ fun LibraryScreen(
                         .padding(end = 2.dp, top = 56.dp) // below header
                 )
             }
-        }
     }
 }
 

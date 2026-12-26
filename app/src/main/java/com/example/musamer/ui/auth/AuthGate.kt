@@ -45,6 +45,8 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.musamer.BuildConfig
 import com.example.musamer.R
+import com.example.musamer.ui.components.AppCard
+import com.example.musamer.ui.components.AppLogo
 import com.example.musamer.data.remote.SupabaseAuthRepository
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.domain.repository.AuthRepository
@@ -166,19 +168,7 @@ private fun AuthScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            Surface(
-                modifier = Modifier.size(64.dp),
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                tonalElevation = 2.dp
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_launcher_foreground),
-                    contentDescription = stringResource(R.string.app_brand_name),
-                    tint = Color.Unspecified,
-                    modifier = Modifier.fillMaxSize().padding(4.dp)
-                )
-            }
+            AppLogo(Modifier.size(64.dp))
             Spacer(Modifier.height(16.dp))
             AppBrandNameText(
                 style = MaterialTheme.typography.titleMedium,
@@ -197,11 +187,7 @@ private fun AuthScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(Modifier.height(24.dp))
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerLow
-            ) {
+            AppCard(modifier = Modifier.fillMaxWidth()) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(20.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)

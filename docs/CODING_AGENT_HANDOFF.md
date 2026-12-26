@@ -44,6 +44,14 @@ Continue developing the Musamer Android app with the user as a learning partner.
 - The Worker maps both database errors to `409` messages, and the app checks first: `RoomRepository.MAX_ROOMS_PER_ACCOUNT` in `HomeScreen.kt`, the user's own room list for the join dialog, and the member list for the invite dialog. Change the constant and the SQL number together if the limit changes.
 - V7 and V8 were added locally; whether they are applied in the user's Supabase project is not confirmed. The user reported not running V7.
 
+### UI structure (follow this pattern)
+- Three regions per screen, as Material 3 describes: app bar, navigation, body. `HomeScreen` owns the top bar, the bottom navigation bar, and the floating action button; the tabs render body content only.
+- `AppTopBar` is the only top app bar. It shows the brand mark, the page title, and the page actions. The theme toggle sits in its actions on every tab, so it never moves.
+- `AppCard` is the only card container (18 dp corners, `surfaceContainerLow`). Do not build a new `Surface` card.
+- `SectionHeader` starts each group inside a list. Pass `count` when the group has a number to show.
+- `EmptyStateCard` replaces a list when the list is empty, and it holds the action that fills the list.
+- The brand mark is `res/drawable/ic_brand_mark.xml` (one color, tinted with `onPrimaryContainer`). The launcher icon is `ic_launcher_foreground.xml` on `ic_launcher_background.xml` (forest green, art scaled to the safe circle).
+
 ### UI / Material 3
 - Surface-container tonal palette, full typography and shape scales, tonal comments bottom sheet, segmented drawing controls, refreshed Home/room detail/auth screens with M3 app bars, persistent theme toggle, and `rememberSaveable` guest mode.
 

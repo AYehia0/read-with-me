@@ -25,12 +25,20 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 - Added `RoomRepository.MAX_ROOMS_PER_ACCOUNT` so the join/create flow shows the limit message before it opens the create dialog.
 - Blocked sending a room-code join request for a room the user already belongs to, and blocked inviting a username that is already a room member. The Worker returns the same two errors (`409`), so the app check is a fast path only.
 
+#### Brand and layout
+- New app mark: a simple open book with a bookmark, on forest green. `ic_launcher_foreground.xml` and `ic_launcher_background.xml` hold the launcher icon; `ic_brand_mark.xml` is the one-color in-app version that the theme tints.
+- One top app bar for every tab and for the room screen (`AppTopBar`). It always shows the brand mark, the page title, and the theme toggle, so the toggle no longer moves between tabs.
+- Added shared layout components: `AppCard` (the one card container), `SectionHeader` (title with count), and `EmptyStateCard` (empty list with the action that fills it). The tabs now hold body content only; `HomeScreen` owns the top bar, the bottom bar, and the floating action button.
+- Removed the duplicate account banner from the Rooms tab and the placeholder card from the Profile tab. The Profile tab is the one place for account details.
+- Empty states now offer a button: `Create a room` in Rooms.
+
 #### Docs
 - Recorded the shared-room rule in `requirement.md` (now version 1.2): members are read-only, and the creator can promote a member to owner, who can then write. `README.md`, `docs/STUDY_GUIDE.md`, `CHANGELOG.md`, and `docs/CODING_AGENT_HANDOFF.md` now say the same.
 
 #### PDF reader & performance
 - Implemented focal-point pinch zoom (anchors the exact point between two fingers both horizontally and vertically, including single-page centered PDFs) with smooth float scaling during pinches.
 - Centered toolbar zoom (`+` / `-`) around the viewport center instead of drifting to the top-left.
+- The zoom percentage in the reader bottom bar is now a reset button: tap it to return to 100%. It shows a tinted pill while the zoom is not 100%.
 - Added `PdfDocumentSession` with a single thread-safe `PdfRenderer` session per open book (guarded by a coroutine `Mutex` on `Dispatchers.IO`).
 - Added a byte-sized in-memory bitmap `LruCache` (`1/6` of `ActivityManager.memoryClass`, clamped between 24 MB and 96 MB) with `ComponentCallbacks2` memory-trim handling and synchronous cache reads to eliminate reload flashes on recently viewed pages.
 - Added a separate 100-page `LruCache` for extracted text / OCR lines so revisiting evicted pages skips re-running ML Kit OCR (which also now runs outside the renderer mutex).

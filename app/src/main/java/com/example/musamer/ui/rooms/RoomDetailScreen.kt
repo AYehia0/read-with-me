@@ -58,7 +58,8 @@ import com.example.musamer.R
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
 import com.example.musamer.domain.repository.RoomRepository
-import com.example.musamer.ui.components.AppPageTitle
+import com.example.musamer.ui.components.AppCard
+import com.example.musamer.ui.components.AppTopBar
 import com.example.musamer.ui.reader.BookCoverImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -129,11 +130,9 @@ internal fun RoomDetailScreen(
         containerColor = MaterialTheme.colorScheme.background,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
-            TopAppBar(
-                windowInsets = WindowInsets(0, 0, 0, 0),
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background
-                ),
+            AppTopBar(
+                title = room.name,
+                logoSize = 28.dp,
                 navigationIcon = {
                     IconButton(
                         onClick = onBack,
@@ -142,7 +141,6 @@ internal fun RoomDetailScreen(
                         Icon(painterResource(R.drawable.ic_arrow_back), contentDescription = null)
                     }
                 },
-                title = { AppPageTitle(pageTitle = room.name, logoSize = 28.dp) },
                 actions = {
                     if (room.canManage && room.isCreator) {
                         IconButton(
@@ -182,11 +180,7 @@ internal fun RoomDetailScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item(key = "room_id_card") {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
-                ) {
+                AppCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -224,11 +218,7 @@ internal fun RoomDetailScreen(
 
             if (room.isShared) {
                 item(key = "room_members_card") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
-                    ) {
+                    AppCard(modifier = Modifier.fillMaxWidth()) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -446,11 +436,9 @@ internal fun RoomDetailScreen(
                 }
             } else {
                 items(books, key = ReadingBook::id) { book ->
-                    Surface(
-                        onClick = { onOpenBook(book) },
+                    AppCard(
                         modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLow
+                        onClick = { onOpenBook(book) }
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 12.dp, bottom = 12.dp),
