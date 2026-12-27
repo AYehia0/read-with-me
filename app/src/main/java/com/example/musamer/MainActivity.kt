@@ -1,6 +1,7 @@
 package com.example.musamer
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -15,10 +16,14 @@ import com.example.musamer.ui.auth.AuthGate
 import com.example.musamer.ui.theme.MusamerTheme
 
 class MainActivity : ComponentActivity() {
+    /** Set when the app opens from a password-reset link in an email. */
+    private var passwordResetUrl by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        passwordResetUrl = intent?.data?.toString()
         setContent {
             val preferences = remember {
                 getSharedPreferences("app_preferences", Context.MODE_PRIVATE)
@@ -35,6 +40,7 @@ class MainActivity : ComponentActivity() {
             MusamerTheme(darkTheme = darkTheme) {
                 AuthGate(
                     darkTheme = darkTheme,
+                    recoveryUrl = passwordResetUrl,
                     onToggleTheme = {
                         val nextTheme = !darkTheme
                         savedDarkTheme = nextTheme
@@ -43,5 +49,11 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        passwordResetUrl = intent.data?.toString()
     }
 }

@@ -31,6 +31,7 @@ internal fun ProfileTabContent(
     innerPadding: PaddingValues,
     onRequestSignIn: (() -> Unit)?,
     onEditProfile: () -> Unit,
+    onChangePassword: (() -> Unit)?,
     onSignOut: (() -> Unit)?
 ) {
     Column(
@@ -91,6 +92,15 @@ internal fun ProfileTabContent(
                 Spacer(Modifier.weight(1f))
                 if (onSignOut != null) {
                     OutlinedButton(onClick = onSignOut) { Text("Sign out") }
+                }
+            }
+
+            if (onChangePassword != null) {
+                OutlinedButton(
+                    onClick = onChangePassword,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Change password")
                 }
             }
         } else {

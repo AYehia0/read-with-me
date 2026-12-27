@@ -2,8 +2,10 @@ package com.example.musamer.data.remote
 
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.domain.repository.AuthRepository
+import com.example.musamer.domain.repository.AuthLinkResult
 import com.example.musamer.domain.repository.AuthState
 import com.example.musamer.domain.repository.SignUpResult
+import android.util.Log
 import io.github.jan.supabase.auth.Auth
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -20,6 +22,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import java.net.URLDecoder
 
 /** Supabase-backed implementation of the app's auth/profile contract. */
 class SupabaseAuthRepository private constructor(
@@ -62,7 +65,7 @@ class SupabaseAuthRepository private constructor(
         val normalizedName = displayName.trim()
         require(normalizedName.isNotEmpty()) { "Display name cannot be empty" }
         require(normalizedName.length <= 80) { "Display name must be 80 characters or fewer" }
-        client.auth.signUpWith(Email) {
+        val signedUpUser = client.auth.signUpWith(Email, redirectUrl = AUTH_LINK_URL) {
             this.email = email.trim()
             this.password = password
             data = buildJsonObject { put("display_name", normalizedName) }
@@ -70,12 +73,15 @@ class SupabaseAuthRepository private constructor(
         val user = client.auth.currentUserOrNull()
         if (user != null) {
             runCatching { user.ensureProfile(normalizedName) }
+            return SignUpResult.SIGNED_IN
         }
-        return if (user != null) {
-            SignUpResult.SIGNED_IN
-        } else {
-            SignUpResult.EMAIL_CONFIRMATION_REQUIRED
+        // With "Confirm email" on, an email that already has an account comes back as a
+        // fake user with an empty identity list, and no email is sent. A real new
+        // sign-up carries one email identity. The fake id lacks a profile, so skip it.
+        if (signedUpUser?.identities?.isEmpty() == true) {
+            return SignUpResult.EMAIL_ALREADY_USED
         }
+        return SignUpResult.EMAIL_CONFIRMATION_REQUIRED
     }
 
     override suspend fun updateDisplayName(displayName: String) {
@@ -105,6 +111,79 @@ class SupabaseAuthRepository private constructor(
         ) {
             filter { eq("id", user.id) }
         }
+    }
+
+    override suspend fun requestPasswordReset(email: String) {
+        val normalizedEmail = email.trim()
+        require(normalizedEmail.isNotEmpty()) { "Enter your email first." }
+        client.auth.resetPasswordForEmail(
+            email = normalizedEmail,
+            redirectUrl = AUTH_LINK_URL
+        )
+    }
+
+    override suspend fun updatePassword(newPassword: String) {
+        require(newPassword.length >= 6) { "Password must have at least 6 characters." }
+        client.auth.updateUser {
+            password = newPassword
+        }
+    }
+
+    override suspend fun acceptAuthLink(url: String): AuthLinkResult {
+        if (!isAuthLink(url)) {
+            Log.e(AUTH_LOG_TAG, "Link was not for this app")
+            return AuthLinkResult.IGNORED
+        }
+        // Tokens arrive after '#'. Some servers send them after '?', so read both.
+        val params = parseLinkParams(url)
+        if (params.isEmpty()) {
+            Log.e(AUTH_LOG_TAG, "Link has no parameters")
+            return AuthLinkResult.IGNORED
+        }
+        // A link that was used before, or that is too old, carries an error instead of tokens.
+        val linkError = params["error_code"] ?: params["error"]
+        if (linkError != null) {
+            Log.e(AUTH_LOG_TAG, "Link failed: $linkError ${params["error_description"].orEmpty()}")
+            return AuthLinkResult.IGNORED
+        }
+        val accessToken = params["access_token"]
+        val refreshToken = params["refresh_token"]
+        if (accessToken == null || refreshToken == null) {
+            Log.e(AUTH_LOG_TAG, "Link keys=${params.keys}")
+            return AuthLinkResult.IGNORED
+        }
+        val type = params["type"]
+        val imported = runCatching {
+            client.auth.importAuthToken(
+                accessToken = accessToken,
+                refreshToken = refreshToken,
+                retrieveUser = true
+            )
+        }.onFailure { error -> Log.e(AUTH_LOG_TAG, "Link import failed for type=$type", error) }
+            .isSuccess
+        if (!imported) return AuthLinkResult.IGNORED
+        client.auth.currentUserOrNull()?.let { user -> runCatching { user.ensureProfile() } }
+        return if (type == RECOVERY_LINK_TYPE) AuthLinkResult.PASSWORD_RESET else AuthLinkResult.SIGNED_IN
+    }
+
+    /** True when the link uses this app's scheme and a host we listen for. */
+    private fun isAuthLink(url: String): Boolean =
+        AUTH_LINK_HOSTS.any { host -> url.startsWith("$AUTH_LINK_SCHEME://$host") }
+
+    /** Reads `key=value` pairs from the fragment and the query of a link. */
+    private fun parseLinkParams(url: String): Map<String, String> {
+        val sources = listOf(url.substringAfter('#', ""), url.substringAfter('?', "").substringBefore('#'))
+        return sources
+            .flatMap { source -> source.split('&') }
+            .mapNotNull { part ->
+                val separator = part.indexOf('=')
+                if (separator <= 0) null else {
+                    val key = part.substring(0, separator)
+                    val value = URLDecoder.decode(part.substring(separator + 1), "UTF-8")
+                    key to value
+                }
+            }
+            .toMap()
     }
 
     override suspend fun currentAccessToken(): String? =
@@ -160,6 +239,15 @@ class SupabaseAuthRepository private constructor(
     }
 
     companion object {
+        /** The deep link that every email link opens. It serves reset and sign-up. */
+        const val AUTH_LINK_URL = "musamer://auth"
+
+        private const val AUTH_LOG_TAG = "MusamerAuth"
+        private const val AUTH_LINK_SCHEME = "musamer"
+
+        /** `auth` is the current host; `reset-password` stays for older mails. */
+        private val AUTH_LINK_HOSTS = listOf("auth", "reset-password")
+        private const val RECOVERY_LINK_TYPE = "recovery"
         private val USERNAME_PATTERN = Regex("^[a-z0-9_]{3,24}$")
 
         private fun defaultUsername(userId: String): String =
@@ -174,7 +262,10 @@ class SupabaseAuthRepository private constructor(
                 supabaseUrl = normalizedUrl,
                 supabaseKey = normalizedKey
             ) {
-                install(Auth)
+                install(Auth) {
+                    scheme = AUTH_LINK_SCHEME
+                    host = AUTH_LINK_HOSTS.first()
+                }
                 install(Postgrest)
             }
             return SupabaseAuthRepository(client)

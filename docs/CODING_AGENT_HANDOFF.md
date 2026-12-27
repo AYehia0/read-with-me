@@ -44,6 +44,17 @@ Continue developing the Musamer Android app with the user as a learning partner.
 - The Worker maps both database errors to `409` messages, and the app checks first: `RoomRepository.MAX_ROOMS_PER_ACCOUNT` in `HomeScreen.kt`, the user's own room list for the join dialog, and the member list for the invite dialog. Change the constant and the SQL number together if the limit changes.
 - V7 and V8 were added locally; whether they are applied in the user's Supabase project is not confirmed. The user reported not running V7.
 
+### Password reset
+- `AuthRepository` holds `requestPasswordReset`, `updatePassword`, and `acceptAuthLink`; only `SupabaseAuthRepository` talks to Supabase. `acceptAuthLink` is the one entry point for every email link and returns `AuthLinkResult`.
+- `PasswordField` (`ui/components/PasswordField.kt`) is the one password field: hidden text, show/hide button, `ContentType.Password` so the keyboard does not suggest it as normal text.
+- Every email link opens `musamer://auth` (`SupabaseAuthRepository.AUTH_LINK_URL`). `MainActivity` passes the URL to `AuthGate`, which calls `acceptAuthLink`. A recovery link sets a session and shows `ResetPasswordScreen`; a sign-up link sets a session and the app shows the reader. Links that were used, that are too old, or that carry an error stop at `AuthLinkResult.IGNORED` and write the reason under the `MusamerAuth` log tag.
+- `musamer://reset-password` also stays in the manifest, so links that were already sent still open.
+- **Supabase setting:** add `musamer://auth` and `musamer://**` to Authentication → URL Configuration → Redirect URLs. Without them, Supabase sends the link to the Site URL (`localhost:3000`) instead of the app.
+- If the confirmation mail should open the app, keep `{{ .ConfirmationURL }}` in each template. A mail link works one time only.
+- A signed-in user changes the password without email: Profile tab → "Change password" → `ResetPasswordScreen` with the title "Change your password". The chain is `AuthGate` → `PdfReaderScreen` → `HomeScreen` → `ProfileTabContent` through `onChangePassword`, and it calls `AuthRepository.updatePassword`.
+- This project has `mailer_autoconfirm = false` (Confirm email is ON), so a new account must open the confirmation link before the first sign-in. The built-in mail sender only sends to the Supabase organization's team addresses, and 2 emails per hour.
+- The app saves the last email in `app_preferences` under `last_email`.
+
 ### UI structure (follow this pattern)
 - Three regions per screen, as Material 3 describes: app bar, navigation, body. `HomeScreen` owns the top bar, the bottom navigation bar, and the floating action button; the tabs render body content only.
 - `AppTopBar` is the only top app bar. It shows the brand mark, the page title, and the page actions. The theme toggle sits in its actions on every tab, so it never moves.

@@ -38,6 +38,7 @@ import com.example.musamer.BuildConfig
 import com.example.musamer.R
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.RoomCodeJoinResult
+import com.example.musamer.ui.auth.ResetPasswordScreen
 import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.UserProfile
 import com.example.musamer.domain.repository.RoomRepository
@@ -68,11 +69,28 @@ fun HomeScreen(
     onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
     onUpdateUsername: (suspend (String) -> Unit)? = null,
+    onChangePassword: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onOpenBook: (ReadingBook) -> Unit
 ) {
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showChangePassword by rememberSaveable { mutableStateOf(false) }
+
+    if (showChangePassword && onChangePassword != null) {
+        ResetPasswordScreen(
+            darkTheme = darkTheme,
+            onToggleTheme = onToggleTheme,
+            onSetPassword = onChangePassword,
+            onDone = {
+                showChangePassword = false
+                Toast.makeText(context, "Password changed.", Toast.LENGTH_SHORT).show()
+            },
+            title = "Change your password",
+            backLabel = "Cancel"
+        )
+        return
+    }
     val tab = HomeTab.entries[selectedTab]
 
     val rooms by remember(repository) { repository.observeRooms() }
@@ -236,6 +254,7 @@ fun HomeScreen(
                     profileError = null
                     showProfileDialog = true
                 },
+                onChangePassword = onChangePassword?.let { { showChangePassword = true } },
                 onSignOut = onSignOut
             )
         }

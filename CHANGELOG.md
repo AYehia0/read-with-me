@@ -32,6 +32,22 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 - Removed the duplicate account banner from the Rooms tab and the placeholder card from the Profile tab. The Profile tab is the one place for account details.
 - Empty states now offer a button: `Create a room` in Rooms.
 
+#### Sign-in form
+- The email field uses the email keyboard and marks itself for autofill, so the phone and the password manager can fill it.
+- The password field uses the password keyboard and marks itself for autofill, so the keyboard no longer offers it as normal text.
+- The app saves the last email in `app_preferences` and puts it back in the field on the next sign-in.
+- `Next` on the keyboard moves to the next field.
+- The password field has a show/hide button (`PasswordField`). The sign-in form and the new reset screen use it.
+- Added "Forgot password?": the app sends a Supabase reset email to the address the user types.
+- One link path serves every email link. `AuthRepository.acceptAuthLink(url)` returns `AuthLinkResult`: `PASSWORD_RESET` opens `ResetPasswordScreen`, `SIGNED_IN` covers a sign-up confirmation, and `IGNORED` covers a used or broken link. The same parser and the same session import serve all three.
+- The reset link opens the app (`musamer://auth`) and `ResetPasswordScreen` sets the new password. The user stays signed in after the change.
+- The sign-up confirmation mail also opens the app (`musamer://auth`), not a web page. The account is signed in when the link opens. Older reset links (`musamer://reset-password`) still work.
+- The Profile tab has "Change password" for a signed-in user. It opens the same `ResetPasswordScreen`, with the title "Change your password" and a "Cancel" button. The user stays signed in.
+- A failed reset email now explains the limit: Supabase's built-in sender allows 2 auth emails per hour, and it sends only to the Supabase team's addresses. The message points to Profile > Change password instead.
+- Sign-up with an email that already has an account now says "An account already uses this email. Sign in, or use Forgot password." With Confirm email on, Supabase hides this case behind a fake user with an empty identity list, so `signUp` returns `SignUpResult.EMAIL_ALREADY_USED` for it; with Confirm email off, the same message comes from the `user_already_exists` error.
+- A failed sign-in now says which part to check: a wrong email or password, an unconfirmed email, or too many tries. Supabase hides the cause, so the message is one short line: "Wrong email or password."
+- The auth forms never show the server's raw error text. Every case maps to one short sentence the user can act on: `signInErrorMessage`, `signUpErrorMessage`, and `resetEmailErrorMessage` in `AuthGate.kt`. The raw text goes to the `MusamerAuth` log tag only, so debug builds look the same as release builds.
+
 #### Docs
 - Recorded the shared-room rule in `requirement.md` (now version 1.2): members are read-only, and the creator can promote a member to owner, who can then write. `README.md`, `docs/STUDY_GUIDE.md`, `CHANGELOG.md`, and `docs/CODING_AGENT_HANDOFF.md` now say the same.
 

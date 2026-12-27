@@ -64,6 +64,7 @@ fun PdfReaderScreen(
     onRequestSignIn: (() -> Unit)? = null,
     onUpdateDisplayName: (suspend (String) -> Unit)? = null,
     onUpdateUsername: (suspend (String) -> Unit)? = null,
+    onChangePassword: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     cloudWorkerUrl: String? = null,
     cloudAuthRepository: AuthRepository? = null
@@ -306,6 +307,7 @@ fun PdfReaderScreen(
                     onRequestSignIn = onRequestSignIn,
                     onUpdateDisplayName = onUpdateDisplayName,
                     onUpdateUsername = onUpdateUsername,
+                    onChangePassword = onChangePassword,
                     onSignOut = onSignOut,
                     onOpenBook = { book ->
                         scope.launch {
