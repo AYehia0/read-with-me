@@ -71,6 +71,7 @@ fun HomeScreen(
     onUpdateUsername: (suspend (String) -> Unit)? = null,
     onChangePassword: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
+    onDeleteAccount: (suspend () -> Unit)? = null,
     onOpenBook: (ReadingBook) -> Unit
 ) {
     val context = LocalContext.current
@@ -107,6 +108,9 @@ fun HomeScreen(
     var profileName by remember(profile?.displayName) { mutableStateOf(profile?.displayName.orEmpty()) }
     var profileUsername by remember(profile?.username) { mutableStateOf(profile?.username.orEmpty()) }
     var profileError by remember { mutableStateOf<String?>(null) }
+    var showDeleteAccountDialog by remember { mutableStateOf(false) }
+    var deleteAccountBusy by remember { mutableStateOf(false) }
+    var deleteAccountError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(repository, selectedTab, selectedRoomId) {
         try {
@@ -255,9 +259,65 @@ fun HomeScreen(
                     showProfileDialog = true
                 },
                 onChangePassword = onChangePassword?.let { { showChangePassword = true } },
-                onSignOut = onSignOut
+                onSignOut = onSignOut,
+                onDeleteAccount = onDeleteAccount?.let {
+                    {
+                        deleteAccountError = null
+                        showDeleteAccountDialog = true
+                    }
+                }
             )
         }
+    }
+
+    if (showDeleteAccountDialog && onDeleteAccount != null) {
+        AlertDialog(
+            onDismissRequest = { if (!deleteAccountBusy) showDeleteAccountDialog = false },
+            title = { Text("Delete account?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("This deletes your account, your rooms, your shared PDFs, and your comments and highlights. You cannot undo this.")
+                    deleteAccountError?.let {
+                        Text(
+                            text = it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = !deleteAccountBusy,
+                    onClick = {
+                        deleteAccountBusy = true
+                        deleteAccountError = null
+                        scope.launch {
+                            try {
+                                onDeleteAccount()
+                                showDeleteAccountDialog = false
+                            } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                deleteAccountError = error.message
+                                    ?: "The account could not be deleted. Try again."
+                            } finally {
+                                deleteAccountBusy = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (deleteAccountBusy) "Deleting..." else "Delete")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !deleteAccountBusy,
+                    onClick = { showDeleteAccountDialog = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     if (showCreateDialog) {

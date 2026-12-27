@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -32,7 +33,8 @@ internal fun ProfileTabContent(
     onRequestSignIn: (() -> Unit)?,
     onEditProfile: () -> Unit,
     onChangePassword: (() -> Unit)?,
-    onSignOut: (() -> Unit)?
+    onSignOut: (() -> Unit)?,
+    onDeleteAccount: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -101,6 +103,18 @@ internal fun ProfileTabContent(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("Change password")
+                }
+            }
+
+            if (onDeleteAccount != null) {
+                OutlinedButton(
+                    onClick = onDeleteAccount,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) {
+                    Text("Delete account")
                 }
             }
         } else {

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.Flow
 import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.model.RoomMember
+import com.example.musamer.domain.model.RoomPermissions
 
 interface RoomRepository {
     companion object {
@@ -30,7 +31,11 @@ interface RoomRepository {
     fun observeBooks(roomId: String): Flow<List<ReadingBook>>
     suspend fun addBook(roomId: String, title: String, documentUri: String): ReadingBook
     suspend fun removeBook(bookId: String)
-    suspend fun inviteRoomUser(roomId: String, username: String) {
+    suspend fun inviteRoomUser(
+        roomId: String,
+        username: String,
+        permissions: RoomPermissions = RoomPermissions.NONE
+    ) {
         error("Room invitations are unavailable.")
     }
     suspend fun listRoomMembers(roomId: String): List<RoomMember> = emptyList()
@@ -38,13 +43,21 @@ interface RoomRepository {
     suspend fun respondToRoomInvitation(invitationId: String, accept: Boolean) {
         error("Room invitations are unavailable.")
     }
-    suspend fun setRoomMemberOwner(roomId: String, userId: String, isOwner: Boolean) {
-        error("Room role management is unavailable.")
+    suspend fun updateRoomMemberPermissions(
+        roomId: String,
+        userId: String,
+        permissions: RoomPermissions
+    ) {
+        error("Room member management is unavailable.")
     }
     suspend fun removeRoomMember(roomId: String, userId: String) {
         error("Room member management is unavailable.")
     }
     suspend fun resolveDocumentUri(documentUri: String): String = documentUri
+    /** Deletes the signed-in account and its shared rooms, PDFs, and annotations. */
+    suspend fun deleteAccount() {
+        error("Account deletion is unavailable.")
+    }
     /** All books across all rooms with their reading progress, ordered newest-added first. */
     fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>>
 }

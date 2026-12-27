@@ -11,6 +11,7 @@ import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.RoomInvitation
 import com.example.musamer.domain.model.RoomMember
+import com.example.musamer.domain.model.RoomPermissions
 import com.example.musamer.domain.repository.CloudLibraryProvider
 import com.example.musamer.domain.repository.SharedRoomAnnotationsRepository
 import com.example.musamer.domain.repository.SharedStrokeType
@@ -52,6 +53,7 @@ class CloudflareWorkerLibraryProvider(
     private val commentsByPage = ConcurrentHashMap<PageKey, MutableStateFlow<List<PageComment>>>()
     private val sharedStrokesByPage =
         ConcurrentHashMap<PageKey, MutableStateFlow<List<FreehandStroke>>>()
+    private val pendingStrokeIds = ConcurrentHashMap.newKeySet<String>()
 
     override val sharedAnnotations: SharedRoomAnnotationsRepository
         get() = this
@@ -110,6 +112,17 @@ class CloudflareWorkerLibraryProvider(
         }
     }
 
+    override suspend fun deleteAccount() {
+        val cachedBookIds = allBooks.value.map { it.bookId }
+        requestObject("DELETE", "/v1/account")
+        // The server deleted the account, so drop the local copies of its data.
+        cachedBookIds.forEach(::deleteCachedPdf)
+        rooms.value = emptyList()
+        booksByRoom.clear()
+        allBooks.value = emptyList()
+        commentsByPage.clear()
+    }
+
     override fun observeBooks(roomId: String): Flow<List<ReadingBook>> =
         booksByRoom.getOrPut(roomId) { MutableStateFlow(emptyList()) }.asStateFlow()
 
@@ -155,11 +168,15 @@ class CloudflareWorkerLibraryProvider(
         allBooks.update { current -> current.filterNot { it.bookId == bookId } }
     }
 
-    override suspend fun inviteRoomUser(roomId: String, username: String) {
+    override suspend fun inviteRoomUser(
+        roomId: String,
+        username: String,
+        permissions: RoomPermissions
+    ) {
         requestObject(
             "POST",
             "/v1/rooms/${roomId.remoteId()}/invitations",
-            JSONObject().put("username", username.trim().lowercase())
+            JSONObject().put("username", username.trim().lowercase()).putPermissions(permissions)
         )
     }
 
@@ -172,7 +189,8 @@ class CloudflareWorkerLibraryProvider(
                     username = member.getString("username"),
                     displayName = member.getString("display_name"),
                     role = member.getString("role"),
-                    isCreator = member.optBoolean("is_creator", false)
+                    isCreator = member.optBoolean("is_creator", false),
+                    permissions = permissionsOf(member)
                 )
             }
 
@@ -205,11 +223,15 @@ class CloudflareWorkerLibraryProvider(
         )
     }
 
-    override suspend fun setRoomMemberOwner(roomId: String, userId: String, isOwner: Boolean) {
+    override suspend fun updateRoomMemberPermissions(
+        roomId: String,
+        userId: String,
+        permissions: RoomPermissions
+    ) {
         requestObject(
             "PATCH",
-            "/v1/rooms/${roomId.remoteId()}/members/${userId.remoteId()}/role",
-            JSONObject().put("role", if (isOwner) "owner" else "member")
+            "/v1/rooms/${roomId.remoteId()}/members/${userId.remoteId()}/permissions",
+            JSONObject().putPermissions(permissions)
         )
     }
 
@@ -261,7 +283,7 @@ class CloudflareWorkerLibraryProvider(
         bookId: String,
         pageNumber: Int
     ): Flow<List<PageComment>> =
-        commentsByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+        commentsByPage.getOrPut(pageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
             .asStateFlow()
 
     override suspend fun refreshSharedPageComments(bookId: String, pageNumber: Int) {
@@ -270,7 +292,7 @@ class CloudflareWorkerLibraryProvider(
             "GET",
             "/v1/books/$remoteBookId/comments?page=$pageNumber"
         ).asArray().map(::toSharedComment)
-        commentsByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+        commentsByPage.getOrPut(pageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
             .value = comments
     }
 
@@ -288,7 +310,7 @@ class CloudflareWorkerLibraryProvider(
                 .put("anchor_text", anchorText)
                 .put("content", content)
         ).let(::toSharedComment)
-        commentsByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+        commentsByPage.getOrPut(pageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
             .update { current ->
                 (current.filterNot { it.id == comment.id } + comment).sortedBy(PageComment::createdAt)
             }
@@ -323,7 +345,7 @@ class CloudflareWorkerLibraryProvider(
         bookId: String,
         pageNumber: Int
     ): Flow<List<FreehandStroke>> =
-        sharedStrokesByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+        sharedStrokesByPage.getOrPut(pageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
             .asStateFlow()
 
     override suspend fun refreshSharedStrokes(bookId: String, pageNumber: Int) {
@@ -332,28 +354,50 @@ class CloudflareWorkerLibraryProvider(
             "GET",
             "/v1/books/$remoteBookId/strokes?page=$pageNumber"
         ).asArray().map(::toSharedStroke)
-        sharedStrokesByPage.getOrPut(PageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
-            .value = strokes
+        sharedStrokesByPage.getOrPut(pageKey(bookId, pageNumber)) { MutableStateFlow(emptyList()) }
+            .update { current ->
+                // Keep strokes that are still uploading. The server does not
+                // list them yet, and they must not vanish from the page.
+                val pending = current.filter { it.id in pendingStrokeIds }
+                (strokes + pending)
+                    .distinctBy(FreehandStroke::id)
+                    .sortedBy(FreehandStroke::createdAt)
+            }
     }
 
     override suspend fun addSharedStroke(stroke: FreehandStroke, type: SharedStrokeType) {
-        val savedStroke = requestObject(
-            "POST",
-            "/v1/books/${stroke.bookId.remoteId()}/strokes",
-            JSONObject()
-                .put("id", stroke.id)
-                .put("page_number", stroke.pageNumber)
-                .put("points", stroke.points)
-                .put("stroke_color", stroke.strokeColor)
-                .put("stroke_width_ratio", stroke.strokeWidthRatio)
-                .put("stroke_type", type.apiValue)
-        ).let(::toSharedStroke)
-        sharedStrokesByPage
-            .getOrPut(PageKey(stroke.bookId, stroke.pageNumber)) { MutableStateFlow(emptyList()) }
-            .update { current ->
-                (current.filterNot { it.id == savedStroke.id } + savedStroke)
-                    .sortedBy(FreehandStroke::createdAt)
-            }
+        val key = pageKey(stroke.bookId, stroke.pageNumber)
+        val state = sharedStrokesByPage.getOrPut(key) { MutableStateFlow(emptyList()) }
+        // Show the stroke at once. Then send it to the server, so a slow reply
+        // does not hold back the pen or the highlighter.
+        val pendingStroke = stroke.copy(isShared = true, canEdit = true)
+        pendingStrokeIds.add(pendingStroke.id)
+        state.update { current ->
+            (current.filterNot { it.id == pendingStroke.id } + pendingStroke)
+                .sortedBy(FreehandStroke::createdAt)
+        }
+        val savedStroke = try {
+            requestObject(
+                "POST",
+                "/v1/books/${stroke.bookId.remoteId()}/strokes",
+                JSONObject()
+                    .put("id", stroke.id)
+                    .put("page_number", stroke.pageNumber)
+                    .put("points", stroke.points)
+                    .put("stroke_color", stroke.strokeColor)
+                    .put("stroke_width_ratio", stroke.strokeWidthRatio)
+                    .put("stroke_type", type.apiValue)
+            ).let(::toSharedStroke)
+        } catch (error: Exception) {
+            pendingStrokeIds.remove(pendingStroke.id)
+            state.update { current -> current.filterNot { it.id == pendingStroke.id } }
+            throw error
+        }
+        pendingStrokeIds.remove(pendingStroke.id)
+        state.update { current ->
+            (current.filterNot { it.id == savedStroke.id } + savedStroke)
+                .sortedBy(FreehandStroke::createdAt)
+        }
     }
 
     override suspend fun eraseSharedStrokes(bookId: String, strokeIds: List<String>) {
@@ -539,8 +583,9 @@ class CloudflareWorkerLibraryProvider(
             name = json.getString("name"),
             createdAt = parseTimestamp(json.optString("created_at")),
             isShared = true,
-            canManage = json.optBoolean("is_owner", false),
-            isCreator = json.optBoolean("is_creator", false)
+            canManage = json.optBoolean("is_creator", false),
+            isCreator = json.optBoolean("is_creator", false),
+            canAddBooks = json.optBoolean("can_add_books", false)
         )
     }
 
@@ -608,6 +653,18 @@ class CloudflareWorkerLibraryProvider(
     private fun parseTimestamp(value: String): Long =
         parseCloudTimestamp(value)
 
+    private fun permissionsOf(json: JSONObject): RoomPermissions =
+        RoomPermissions(
+            canAddBooks = json.optBoolean("can_add_books", false),
+            canRemoveBooks = json.optBoolean("can_remove_books", false),
+            canAnnotate = json.optBoolean("can_annotate", false)
+        )
+
+    private fun JSONObject.putPermissions(permissions: RoomPermissions): JSONObject =
+        put("can_add_books", permissions.canAddBooks)
+            .put("can_remove_books", permissions.canRemoveBooks)
+            .put("can_annotate", permissions.canAnnotate)
+
     private fun String.remoteId(): String =
         removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)
             .takeIf { it.isNotBlank() && it.matches(UUID_PATTERN) }
@@ -617,6 +674,13 @@ class CloudflareWorkerLibraryProvider(
         List(length()) { index -> getJSONObject(index) }
 
     private data class PageKey(val bookId: String, val pageNumber: Int)
+
+    /**
+     * One key for one page, whatever id form the caller uses.
+     * The reader passes `cloud:<id>`; the comment and stroke code pass `<id>`.
+     */
+    private fun pageKey(bookId: String, pageNumber: Int): PageKey =
+        PageKey(bookId.remoteId(), pageNumber)
 
     private fun encodeHeader(value: String): String =
         URLEncoder.encode(value, Charsets.UTF_8.name())

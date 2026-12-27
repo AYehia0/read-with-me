@@ -6,6 +6,7 @@ import com.example.musamer.domain.model.ReadingRoom
 import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.RoomMember
+import com.example.musamer.domain.model.RoomPermissions
 import com.example.musamer.domain.repository.CloudLibraryProvider
 import com.example.musamer.domain.repository.RoomRepository
 import kotlinx.coroutines.flow.Flow
@@ -70,9 +71,13 @@ class CombinedRoomRepository(
         }
     }
 
-    override suspend fun inviteRoomUser(roomId: String, username: String) {
+    override suspend fun inviteRoomUser(
+        roomId: String,
+        username: String,
+        permissions: RoomPermissions
+    ) {
         requireNotNull(cloud) { "Room invitations are unavailable." }
-            .inviteRoomUser(roomId, username)
+            .inviteRoomUser(roomId, username, permissions)
     }
 
     override suspend fun listRoomMembers(roomId: String): List<RoomMember> =
@@ -87,14 +92,22 @@ class CombinedRoomRepository(
             .respondToRoomInvitation(invitationId, accept)
     }
 
-    override suspend fun setRoomMemberOwner(roomId: String, userId: String, isOwner: Boolean) {
-        requireNotNull(cloud) { "Room role management is unavailable." }
-            .setRoomMemberOwner(roomId, userId, isOwner)
+    override suspend fun updateRoomMemberPermissions(
+        roomId: String,
+        userId: String,
+        permissions: RoomPermissions
+    ) {
+        requireNotNull(cloud) { "Room member management is unavailable." }
+            .updateRoomMemberPermissions(roomId, userId, permissions)
     }
 
     override suspend fun removeRoomMember(roomId: String, userId: String) {
         requireNotNull(cloud) { "Room member management is unavailable." }
             .removeRoomMember(roomId, userId)
+    }
+
+    override suspend fun deleteAccount() {
+        requireNotNull(cloud) { "Account deletion is unavailable in guest mode." }.deleteAccount()
     }
 
     override suspend fun resolveDocumentUri(documentUri: String): String =

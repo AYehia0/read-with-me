@@ -309,6 +309,16 @@ fun PdfReaderScreen(
                     onUpdateUsername = onUpdateUsername,
                     onChangePassword = onChangePassword,
                     onSignOut = onSignOut,
+                    onDeleteAccount = if (cloudProvider != null && onSignOut != null) {
+                        {
+                            // The server removes the account and its data, then the
+                            // app drops the session and returns to the sign-in screen.
+                            roomRepository.deleteAccount()
+                            onSignOut()
+                        }
+                    } else {
+                        null
+                    },
                     onOpenBook = { book ->
                         scope.launch {
                             try {

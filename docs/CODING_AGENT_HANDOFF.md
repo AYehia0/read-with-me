@@ -33,16 +33,24 @@ Continue developing the Musamer Android app with the user as a learning partner.
 - Schema version 9 adds a unique `room_code` column to `reading_rooms` with migration `8 → 9` (backfill derived from the UUID) and exported schema `app/schemas/.../9.json`. New rooms get a `XXXX-XXXX` code from an alphabet excluding `0/O/1/I/L`; `LocalRoomRepository` retries on collisions via `ReaderDao.roomCodeExists`. Codes are shown and copyable in the room list and room details. Codes are local conveniences only — joining by code is not implemented.
 
 ### Shared-room permissions (user decision)
-- Members are view-only. They can read a room's PDFs, comments, and strokes, and they cannot add or change anything.
-- Only room owners can add shared PDFs, comments, and strokes. An owner is the room creator, or a member the creator promotes with the `Make owner` action (`PATCH /rooms/:id/members/:memberId` with `role: "owner"`).
-- Only the room creator changes roles. A co-owner cannot remove another owner, and the creator cannot be demoted or removed.
-- `can_edit` and `can_comment` in Worker responses are `true` only for owners, and the app hides the comment and drawing buttons when they are `false`. Do not loosen `requireBookOwner` without asking the user: this rule is intended.
+- Room settings belong to the room creator (`reading_rooms.created_by`) only. The creator renames and deletes the room, invites by username, approves or declines join requests, removes members, and changes member permissions. The `owner` value in `room_members.role` is a label; it grants nothing. The `Make owner` action and the `PATCH .../role` route are removed.
+- Every other member gets three permissions, stored on `room_members`: `can_add_books`, `can_remove_books`, and `can_annotate` (shared comments, highlights, and pen strokes). The creator always has all three, whatever the row says.
+- The creator picks the permissions in the invite dialog and changes them later with the `Permissions` button on the member row (`PATCH /v1/rooms/:roomId/members/:memberId/permissions`).
+- Worker checks use `requireRoomPermission` (add PDFs) and `requireBookPermission` (delete PDFs, annotate). Both read the member row, so a permission change applies on the next request. Do not put the creator-only rule back on roles without asking the user.
+- `can_remove`, `can_comment`, and `can_edit` in Worker responses come from these permissions, and the app hides the matching buttons when they are `false`. `can_add_books` in the room listing drives the `Add PDF` button.
+- `database/sql/V9__room_member_permissions.sql` adds the columns, grants `can_annotate` to members who were owners, and replaces `respond_room_invitation` so it copies the invitation permissions to the new member and lets only the creator approve join requests. Apply V9 in the Supabase SQL editor before you deploy the Worker.
 
 ### Room and PDF limits
 - `database/sql/V7__limit_room_pdf_count.sql` replaces `reserve_r2_upload` so a room cannot hold more than three shared PDFs, and active upload reservations count toward the limit.
 - `database/sql/V8__limit_rooms_per_account.sql` adds a `BEFORE INSERT` trigger on `reading_rooms` that stops an account from creating more than nine rooms (the number the app constant and the Worker message also use). Rooms joined as a member do not count, and existing rooms above the limit are kept.
 - The Worker maps both database errors to `409` messages, and the app checks first: `RoomRepository.MAX_ROOMS_PER_ACCOUNT` in `HomeScreen.kt`, the user's own room list for the join dialog, and the member list for the invite dialog. Change the constant and the SQL number together if the limit changes.
 - V7 and V8 were added locally; whether they are applied in the user's Supabase project is not confirmed. The user reported not running V7.
+
+### Account deletion
+- Profile tab → "Delete account" (`ProfileTabContent.onDeleteAccount`) opens a confirm dialog in `HomeScreen.kt`. The chain is `PdfReaderScreen` → `HomeScreen` → `ProfileTab`. `PdfReaderScreen` builds the action: `roomRepository.deleteAccount()` then `onSignOut()`.
+- `RoomRepository.deleteAccount()` is cloud-only; `CloudflareWorkerLibraryProvider` calls `DELETE /v1/account` and then clears its cached rooms, books, comments, and cached PDF files. `CombinedRoomRepository` forwards the call and fails in guest mode.
+- Worker `deleteAccount` (`cloudflare/worker/src/index.ts`) removes the PDFs and rooms the account owns, hands PDFs the user uploaded to other rooms to those room creators (`room_books.uploaded_by` has no cascade), then deletes the Supabase Auth user through `cloudflare/worker/src/account.ts` with `SUPABASE_SECRET_KEY`. All other rows cascade from `auth.users`.
+- Device-local guest data (Room database, local rooms) is not deleted. Say this if the user expects a full wipe.
 
 ### Password reset
 - `AuthRepository` holds `requestPasswordReset`, `updatePassword`, and `acceptAuthLink`; only `SupabaseAuthRepository` talks to Supabase. `acceptAuthLink` is the one entry point for every email link and returns `AuthLinkResult`.

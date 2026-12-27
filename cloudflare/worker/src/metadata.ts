@@ -31,6 +31,40 @@ export interface CloudBook {
 export interface RoomListing extends CloudRoom {
   is_owner: boolean;
   is_creator: boolean;
+  can_add_books: boolean;
+}
+
+/** What a room member may do. The room creator always has every permission. */
+export type RoomPermission = "can_add_books" | "can_remove_books" | "can_annotate";
+
+export interface RoomMemberPermissions {
+  can_add_books: boolean;
+  can_remove_books: boolean;
+  can_annotate: boolean;
+}
+
+interface StoredMembership extends RoomMemberPermissions {
+  role: "owner" | "member";
+}
+
+const NO_ROOM_PERMISSIONS: RoomMemberPermissions = {
+  can_add_books: false,
+  can_remove_books: false,
+  can_annotate: false,
+};
+
+const FULL_ROOM_PERMISSIONS: RoomMemberPermissions = {
+  can_add_books: true,
+  can_remove_books: true,
+  can_annotate: true,
+};
+
+function toPermissions(membership: StoredMembership): RoomMemberPermissions {
+  return {
+    can_add_books: membership.can_add_books,
+    can_remove_books: membership.can_remove_books,
+    can_annotate: membership.can_annotate,
+  };
 }
 
 export interface RoomBookListing extends CloudBook {
@@ -74,7 +108,7 @@ export interface UserProfileListing {
   display_name: string;
 }
 
-export interface RoomMemberListing extends UserProfileListing {
+export interface RoomMemberListing extends UserProfileListing, RoomMemberPermissions {
   role: "owner" | "member";
   joined_at: string;
   is_creator: boolean;
@@ -108,7 +142,12 @@ export interface CloudMetadataProvider {
   getProfile(userId: string): Promise<UserProfileListing | null>;
   getProfiles(userIds: string[]): Promise<UserProfileListing[]>;
   updateUsername(userId: string, username: string): Promise<void>;
-  createRoomInvitation(roomId: string, inviterId: string, username: string): Promise<void>;
+  createRoomInvitation(
+    roomId: string,
+    inviterId: string,
+    username: string,
+    permissions: RoomMemberPermissions,
+  ): Promise<void>;
   listPendingInvitations(userId: string): Promise<{
     incoming: RoomInvitationListing[];
     join_requests: RoomInvitationListing[];
@@ -119,9 +158,17 @@ export interface CloudMetadataProvider {
     userId: string,
     status: "accepted" | "declined",
   ): Promise<void>;
-  getRoomMembershipRole(roomId: string, userId: string): Promise<"owner" | "member" | null>;
+  /** Null when the user is not a member of the room. */
+  getRoomMemberPermissions(
+    roomId: string,
+    userId: string,
+  ): Promise<RoomMemberPermissions | null>;
   listRoomMembers(roomId: string): Promise<RoomMemberListing[]>;
-  updateRoomMemberRole(roomId: string, userId: string, role: "owner" | "member"): Promise<void>;
+  updateRoomMemberPermissions(
+    roomId: string,
+    userId: string,
+    permissions: RoomMemberPermissions,
+  ): Promise<void>;
   removeRoomMember(roomId: string, userId: string): Promise<void>;
   isMember(roomId: string, userId: string): Promise<boolean>;
   getRoomBooks(
@@ -152,6 +199,8 @@ export interface CloudMetadataProvider {
   getRoomBooksForDeletion(roomId: string): Promise<StoredRoomBook[]>;
   deleteRoomBookRecords(roomId: string): Promise<void>;
   deleteRoomRecord(roomId: string): Promise<void>;
+  listOwnedRoomIds(userId: string): Promise<string[]>;
+  reassignUploadedBooks(userId: string): Promise<void>;
   getBookRoomId(bookId: string): Promise<string | null>;
   listSharedPageComments(bookId: string, pageNumber: number): Promise<SharedPageComment[]>;
   createSharedPageComment(input: {
@@ -206,8 +255,8 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     cursor: CreatedCursor | null,
     limit: number,
   ): Promise<CursorPage<RoomListing>> {
-    const memberships = await this.requestAllPages<{ room_id: string; role: "owner" | "member" }>(
-      `room_members?user_id=eq.${userId}&select=room_id,role&order=room_id.asc`,
+    const memberships = await this.requestAllPages<{ room_id: string; role: "owner" | "member"; can_add_books: boolean }>(
+      `room_members?user_id=eq.${userId}&select=room_id,role,can_add_books&order=room_id.asc`,
     );
     if (memberships.length === 0) return { items: [], next_cursor: null };
 
@@ -219,10 +268,14 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
       limit + 1,
     );
     const roles = new Map(memberships.map(({ room_id, role }) => [room_id, role]));
+    const adders = new Set(
+      memberships.filter(({ can_add_books: canAdd }) => canAdd).map(({ room_id }) => room_id),
+    );
     const items = rooms.map((room) => ({
       ...room,
       is_owner: roles.get(room.id) === "owner",
       is_creator: room.created_by === userId,
+      can_add_books: room.created_by === userId || adders.has(room.id),
     }));
     return this.cursorPage(items, limit);
   }
@@ -238,7 +291,7 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     );
     const room = rows[0];
     if (!room) throw new Error("The room could not be created.");
-    return { ...room, is_owner: true, is_creator: true };
+    return { ...room, is_owner: true, is_creator: true, can_add_books: true };
   }
 
   async joinRoom(
@@ -303,6 +356,7 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     roomId: string,
     inviterId: string,
     username: string,
+    permissions: RoomMemberPermissions,
   ): Promise<void> {
     const profiles = await this.request<UserProfileListing[]>(
       `profiles?username=eq.${encodeURIComponent(username)}&select=id,username,display_name&limit=1`,
@@ -325,6 +379,7 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
         inviter_id: inviterId,
         invitee_id: invitee.id,
         request_type: "username_invite",
+        ...permissions,
       }),
     });
   }
@@ -371,14 +426,23 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     });
   }
 
-  async getRoomMembershipRole(
+  async getRoomMemberPermissions(
     roomId: string,
     userId: string,
-  ): Promise<"owner" | "member" | null> {
-    const rows = await this.request<{ role: "owner" | "member" }[]>(
-      `room_members?room_id=eq.${roomId}&user_id=eq.${userId}&select=role&limit=1`,
-    );
-    return rows[0]?.role ?? null;
+  ): Promise<RoomMemberPermissions | null> {
+    const [roomRows, memberships] = await Promise.all([
+      this.request<Pick<CloudRoom, "created_by">[]>(
+        `reading_rooms?id=eq.${roomId}&select=created_by&limit=1`,
+      ),
+      this.request<StoredMembership[]>(
+        `room_members?room_id=eq.${roomId}&user_id=eq.${userId}` +
+          "&select=role,can_add_books,can_remove_books,can_annotate&limit=1",
+      ),
+    ]);
+    if (roomRows[0]?.created_by === userId) return FULL_ROOM_PERMISSIONS;
+    const membership = memberships[0];
+    if (!membership) return null;
+    return toPermissions(membership);
   }
 
   async listRoomMembers(roomId: string): Promise<RoomMemberListing[]> {
@@ -386,34 +450,37 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
       this.request<Pick<CloudRoom, "created_by">[]>(
         `reading_rooms?id=eq.${roomId}&select=created_by&limit=1`,
       ),
-      this.request<{ user_id: string; role: "owner" | "member"; joined_at: string }[]>(
-        `room_members?room_id=eq.${roomId}&select=user_id,role,joined_at&order=joined_at.asc`,
+      this.request<(StoredMembership & { user_id: string; joined_at: string })[]>(
+        `room_members?room_id=eq.${roomId}` +
+          "&select=user_id,role,joined_at,can_add_books,can_remove_books,can_annotate&order=joined_at.asc",
       ),
     ]);
     const creatorId = roomRows[0]?.created_by;
     const profiles = await Promise.all(memberships.map(({ user_id }) => this.getProfile(user_id)));
     return memberships.flatMap((membership, index) => {
       const profile = profiles[index];
+      const isCreator = membership.user_id === creatorId;
       return profile ? [{
         ...profile,
         role: membership.role,
         joined_at: membership.joined_at,
-        is_creator: membership.user_id === creatorId,
+        is_creator: isCreator,
+        ...(isCreator ? FULL_ROOM_PERMISSIONS : toPermissions(membership)),
       }] : [];
     });
   }
 
-  async updateRoomMemberRole(
+  async updateRoomMemberPermissions(
     roomId: string,
     userId: string,
-    role: "owner" | "member",
+    permissions: RoomMemberPermissions,
   ): Promise<void> {
     const rows = await this.request<{ user_id: string }[]>(
       `room_members?room_id=eq.${roomId}&user_id=eq.${userId}`,
       {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
-        body: JSON.stringify({ role }),
+        body: JSON.stringify(permissions),
       },
     );
     if (rows.length === 0) throw new ApiError(404, "Room member not found.");
@@ -458,8 +525,7 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     cursor: CreatedCursor | null,
     limit: number,
   ): Promise<CursorPage<RoomBookListing>> {
-    const role = await this.getRoomMembershipRole(roomId, userId);
-    const isOwner = role === "owner";
+    const permissions = await this.getRoomMemberPermissions(roomId, userId) ?? NO_ROOM_PERMISSIONS;
     const books = await this.requestCursorPage<CloudBook>(
       `room_books?room_id=eq.${roomId}&select=id,room_id,title,object_key,file_size_bytes,uploaded_by,created_at&order=created_at.desc,id.desc`,
       cursor,
@@ -468,8 +534,8 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     const items = books.map((book) => ({
       ...book,
       document_uri: `shared://${book.id}`,
-      can_remove: isOwner,
-      can_comment: isOwner,
+      can_remove: permissions.can_remove_books,
+      can_comment: permissions.can_annotate,
     }));
     return this.cursorPage(items, limit);
   }
@@ -479,8 +545,13 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
     cursor: CreatedCursor | null,
     limit: number,
   ): Promise<CursorPage<LibraryBookListing>> {
-    const memberships = await this.requestAllPages<{ room_id: string; role: "owner" | "member" }>(
-      `room_members?user_id=eq.${userId}&select=room_id,role&order=room_id.asc`,
+    const memberships = await this.requestAllPages<{
+      room_id: string;
+      role: "owner" | "member";
+      can_remove_books: boolean;
+      can_annotate: boolean;
+    }>(
+      `room_members?user_id=eq.${userId}&select=room_id,role,can_remove_books,can_annotate&order=room_id.asc`,
     );
     if (memberships.length === 0) return { items: [], next_cursor: null };
 
@@ -501,20 +572,26 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
       "select=id,name,created_by",
       pageRoomIds.length,
     );
-    const ownerRooms = new Set(
-      memberships.filter(({ role }) => role === "owner").map(({ room_id }) => room_id),
+    const removers = new Set(
+      memberships.filter(({ can_remove_books: canRemove }) => canRemove)
+        .map(({ room_id }) => room_id),
+    );
+    const annotators = new Set(
+      memberships.filter(({ can_annotate: canAnnotate }) => canAnnotate)
+        .map(({ room_id }) => room_id),
     );
     const roomsById = new Map(rooms.map((room) => [
       room.id,
-      { ...room, isOwner: ownerRooms.has(room.id) },
+      { ...room, isOwner: room.created_by === userId },
     ]));
     const items = bookPage.items.map((book) => {
       const room = roomsById.get(book.room_id);
+      const isCreator = room?.isOwner === true;
       return {
         ...book,
         room_name: room?.name ?? "",
-        can_remove: room?.isOwner === true,
-        can_comment: room?.isOwner === true,
+        can_remove: isCreator || removers.has(book.room_id),
+        can_comment: isCreator || annotators.has(book.room_id),
         document_uri: `shared://${book.id}`,
       };
     });
@@ -623,6 +700,38 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
 
   async deleteRoomRecord(roomId: string): Promise<void> {
     await this.request(`reading_rooms?id=eq.${roomId}`, { method: "DELETE" });
+  }
+
+  async listOwnedRoomIds(userId: string): Promise<string[]> {
+    const rooms = await this.request<{ id: string }[]>(
+      `reading_rooms?created_by=eq.${userId}&select=id`,
+    );
+    return rooms.map((room) => room.id);
+  }
+
+  /**
+   * Hands PDFs that the user uploaded to other people's rooms to those room
+   * creators. The uploader column references auth.users without a cascade, so
+   * the account cannot be deleted while it still owns a row there.
+   */
+  async reassignUploadedBooks(userId: string): Promise<void> {
+    const books = await this.request<{ id: string; room_id: string }[]>(
+      `room_books?uploaded_by=eq.${userId}&select=id,room_id`,
+    );
+    const creators = new Map<string, string>();
+    for (const book of books) {
+      let creatorId = creators.get(book.room_id);
+      if (!creatorId) {
+        const room = await this.getOwnerRoom(book.room_id);
+        if (!room) continue;
+        creatorId = room.created_by;
+        creators.set(book.room_id, creatorId);
+      }
+      await this.request(`room_books?id=eq.${book.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ uploaded_by: creatorId }),
+      });
+    }
   }
 
   async getBookRoomId(bookId: string): Promise<string | null> {

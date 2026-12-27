@@ -1,11 +1,24 @@
 package com.example.musamer.domain.model
 
+/** What a room member may do. The room creator always has every permission. */
+data class RoomPermissions(
+    val canAddBooks: Boolean = false,
+    val canRemoveBooks: Boolean = false,
+    val canAnnotate: Boolean = false
+) {
+    companion object {
+        val NONE = RoomPermissions()
+        val ALL = RoomPermissions(canAddBooks = true, canRemoveBooks = true, canAnnotate = true)
+    }
+}
+
 data class RoomMember(
     val userId: String,
     val username: String,
     val displayName: String,
     val role: String,
-    val isCreator: Boolean
+    val isCreator: Boolean,
+    val permissions: RoomPermissions = RoomPermissions.NONE
 )
 
 data class RoomInvitation(

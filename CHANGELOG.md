@@ -19,6 +19,12 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 - Added `database/sql/V5__usernames_room_invitations_and_roles.sql`.
 - Granted the Worker `service_role` profile read/update privileges required for username invitations and profile updates in `database/sql/V6__grant_worker_profile_access.sql`.
 
+#### Room member permissions
+- Room settings now belong to the room creator only (`reading_rooms.created_by`). The `owner` role no longer grants management. Removed the `Make owner` action and the role route.
+- Every other member gets three permissions: add PDFs, delete PDFs, and annotate (comments, highlights, pen strokes). The creator picks them in the invite dialog and changes them later from the member row.
+- The Worker checks the permission on every add, delete, comment, and stroke request, and returns `can_add_books`, `can_remove`, `can_comment`, and `can_edit` so the app hides the actions a member cannot use.
+- Added `database/sql/V9__room_member_permissions.sql`: the new permission columns on `room_members` and `room_invitations`, and a new `respond_room_invitation` that copies the invitation permissions and lets only the creator approve join requests.
+
 #### Room and PDF limits
 - Limited each room to three shared PDFs with `database/sql/V7__limit_room_pdf_count.sql`; the reservation function also counts active uploads so concurrent uploads cannot pass the limit.
 - Limited each account to nine created shared rooms with `database/sql/V8__limit_rooms_per_account.sql`; rooms joined as a member do not count. The SQL number, `RoomRepository.MAX_ROOMS_PER_ACCOUNT`, and the Worker message constant hold the same value.
@@ -46,6 +52,7 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 - A failed reset email now explains the limit: Supabase's built-in sender allows 2 auth emails per hour, and it sends only to the Supabase team's addresses. The message points to Profile > Change password instead.
 - Sign-up with an email that already has an account now says "An account already uses this email. Sign in, or use Forgot password." With Confirm email on, Supabase hides this case behind a fake user with an empty identity list, so `signUp` returns `SignUpResult.EMAIL_ALREADY_USED` for it; with Confirm email off, the same message comes from the `user_already_exists` error.
 - A failed sign-in now says which part to check: a wrong email or password, an unconfirmed email, or too many tries. Supabase hides the cause, so the message is one short line: "Wrong email or password."
+- Added "Delete account" to Profile. The confirm dialog warns that rooms, shared PDFs, comments, and highlights go with it. The app calls the new Worker route `DELETE /v1/account`, which deletes the account's rooms and PDFs, hands PDFs the user uploaded to other rooms to those room creators, and deletes the Supabase Auth user with the secret key; the database rows cascade from `auth.users`. The app then clears its caches and signs out. Device-local guest data is not touched.
 - The auth forms never show the server's raw error text. Every case maps to one short sentence the user can act on: `signInErrorMessage`, `signUpErrorMessage`, and `resetEmailErrorMessage` in `AuthGate.kt`. The raw text goes to the `MusamerAuth` log tag only, so debug builds look the same as release builds.
 
 #### Docs

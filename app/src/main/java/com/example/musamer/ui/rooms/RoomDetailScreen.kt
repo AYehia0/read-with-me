@@ -8,6 +8,7 @@ import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -57,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import com.example.musamer.R
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
+import com.example.musamer.domain.model.RoomMember
+import com.example.musamer.domain.model.RoomPermissions
 import com.example.musamer.domain.repository.RoomRepository
 import com.example.musamer.ui.components.AppCard
 import com.example.musamer.ui.components.AppTopBar
@@ -80,11 +84,13 @@ internal fun RoomDetailScreen(
     val scope = rememberCoroutineScope()
     val books by remember(repository, room.id) { repository.observeBooks(room.id) }
         .collectAsState(initial = emptyList())
-    var roomMembers by remember(room.id) { mutableStateOf(emptyList<com.example.musamer.domain.model.RoomMember>()) }
+    var roomMembers by remember(room.id) { mutableStateOf(emptyList<RoomMember>()) }
     var joinRequests by remember(room.id) { mutableStateOf(emptyList<com.example.musamer.domain.model.RoomInvitation>()) }
     var showInviteDialog by remember(room.id) { mutableStateOf(false) }
     var inviteUsername by remember(room.id) { mutableStateOf("") }
+    var invitePermissions by remember(room.id) { mutableStateOf(RoomPermissions.NONE) }
     var inviteError by remember(room.id) { mutableStateOf<String?>(null) }
+    var memberToEdit by remember { mutableStateOf<RoomMember?>(null) }
     var showRenameDialog by remember(room.id) { mutableStateOf(false) }
     var showDeleteRoomDialog by remember(room.id) { mutableStateOf(false) }
     var roomNameDraft by remember(room.id) { mutableStateOf(room.name) }
@@ -163,7 +169,7 @@ internal fun RoomDetailScreen(
             )
         },
         floatingActionButton = {
-            if ((!room.isShared || room.canManage) && books.size < RoomRepository.MAX_BOOKS_PER_ROOM) {
+            if ((!room.isShared || room.canAddBooks) && books.size < RoomRepository.MAX_BOOKS_PER_ROOM) {
                 ExtendedFloatingActionButton(
                     onClick = { picker.launch(arrayOf("application/pdf")) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -232,6 +238,7 @@ internal fun RoomDetailScreen(
                                 if (room.canManage) {
                                     TextButton(onClick = {
                                         inviteUsername = ""
+                                        invitePermissions = RoomPermissions.NONE
                                         inviteError = null
                                         showInviteDialog = true
                                     }) { Text("Invite by username") }
@@ -255,43 +262,26 @@ internal fun RoomDetailScreen(
                                     Column(Modifier.weight(1f)) {
                                         Text(member.displayName, style = MaterialTheme.typography.bodyMedium)
                                         Text(
-                                            text = "@${member.username} · ${if (member.role == "owner") "Owner" else "Member"}" +
+                                            text = "@${member.username}" +
                                                 if (member.isCreator) " · Creator" else "",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
                                     if (room.canManage && !member.isCreator) {
-                                        if (room.isCreator) {
-                                            TextButton(onClick = {
-                                                scope.launch {
-                                                    try {
-                                                        repository.setRoomMemberOwner(
-                                                            room.id,
-                                                            member.userId,
-                                                            member.role != "owner"
-                                                        )
-                                                        refreshRoomAccess()
-                                                    } catch (error: Exception) {
-                                                        showRoomError(context, error.message ?: "The role could not be changed.")
-                                                    }
+                                        TextButton(onClick = { memberToEdit = member }) {
+                                            Text("Permissions")
+                                        }
+                                        TextButton(onClick = {
+                                            scope.launch {
+                                                try {
+                                                    repository.removeRoomMember(room.id, member.userId)
+                                                    refreshRoomAccess()
+                                                } catch (error: Exception) {
+                                                    showRoomError(context, error.message ?: "The member could not be removed.")
                                                 }
-                                            }) {
-                                                Text(if (member.role == "owner") "Revoke owner" else "Make owner")
                                             }
-                                        }
-                                        if (member.role != "owner" || room.isCreator) {
-                                            TextButton(onClick = {
-                                                scope.launch {
-                                                    try {
-                                                        repository.removeRoomMember(room.id, member.userId)
-                                                        refreshRoomAccess()
-                                                    } catch (error: Exception) {
-                                                        showRoomError(context, error.message ?: "The member could not be removed.")
-                                                    }
-                                                }
-                                            }) { Text("Remove") }
-                                        }
+                                        }) { Text("Remove") }
                                     }
                                 }
                             }
@@ -423,10 +413,10 @@ internal fun RoomDetailScreen(
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(
-                                text = if (!room.isShared || room.canManage) {
+                                text = if (!room.isShared || room.canAddBooks) {
                                     "Tap Add PDF to build this room's library."
                                 } else {
-                                    "Only room owners can add PDFs."
+                                    "Only the room creator, or a member with the add PDF permission, can add PDFs."
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -540,6 +530,7 @@ internal fun RoomDetailScreen(
                         shape = RoundedCornerShape(14.dp)
                     )
                     inviteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    PermissionChoices(invitePermissions) { invitePermissions = it }
                     Text(
                         "They must accept the invitation before joining.",
                         style = MaterialTheme.typography.bodySmall,
@@ -558,7 +549,7 @@ internal fun RoomDetailScreen(
                                     inviteError = "That user is already a room member."
                                     return@launch
                                 }
-                                repository.inviteRoomUser(room.id, username)
+                                repository.inviteRoomUser(room.id, username, invitePermissions)
                                 showInviteDialog = false
                                 Toast.makeText(context, "Invitation sent.", Toast.LENGTH_SHORT).show()
                             } catch (error: Exception) {
@@ -604,6 +595,35 @@ internal fun RoomDetailScreen(
         )
     }
 
+    memberToEdit?.let { member ->
+        var draft by remember(member.userId) { mutableStateOf(member.permissions) }
+        AlertDialog(
+            onDismissRequest = { memberToEdit = null },
+            title = { Text("Permissions for @${member.username}") },
+            text = { PermissionChoices(draft) { draft = it } },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        scope.launch {
+                            try {
+                                repository.updateRoomMemberPermissions(room.id, member.userId, draft)
+                                roomMembers = roomMembers.map {
+                                    if (it.userId == member.userId) it.copy(permissions = draft) else it
+                                }
+                                memberToEdit = null
+                            } catch (error: Exception) {
+                                showRoomError(context, error.message ?: "The permissions could not be changed.")
+                            }
+                        }
+                    }
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { memberToEdit = null }) { Text("Cancel") }
+            }
+        )
+    }
+
     bookToRemove?.let { book ->
         AlertDialog(
             onDismissRequest = { bookToRemove = null },
@@ -635,6 +655,44 @@ internal fun RoomDetailScreen(
                 TextButton(onClick = { bookToRemove = null }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun PermissionChoices(
+    permissions: RoomPermissions,
+    onChange: (RoomPermissions) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            "What can this member do?",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        PermissionChoice("Add PDFs", permissions.canAddBooks) {
+            onChange(permissions.copy(canAddBooks = it))
+        }
+        PermissionChoice("Delete PDFs", permissions.canRemoveBooks) {
+            onChange(permissions.copy(canRemoveBooks = it))
+        }
+        PermissionChoice("Comment and highlight", permissions.canAnnotate) {
+            onChange(permissions.copy(canAnnotate = it))
+        }
+    }
+}
+
+@Composable
+private fun PermissionChoice(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
+        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
