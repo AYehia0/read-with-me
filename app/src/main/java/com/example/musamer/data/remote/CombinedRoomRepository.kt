@@ -33,34 +33,18 @@ class CombinedRoomRepository(
         if (cloud != null) cloud.joinRoomByCode(code) else local.joinRoomByCode(code)
 
     override suspend fun renameRoom(roomId: String, newName: String) {
-        if (roomId.isSharedId()) {
-            requireNotNull(cloud) { "Shared rooms are unavailable." }.renameRoom(roomId, newName)
-        } else {
-            local.renameRoom(roomId, newName)
-        }
+        repoForId(roomId).renameRoom(roomId, newName)
     }
 
     override suspend fun deleteRoom(roomId: String) {
-        if (roomId.isSharedId()) {
-            requireNotNull(cloud) { "Shared rooms are unavailable." }.deleteRoom(roomId)
-        } else {
-            local.deleteRoom(roomId)
-        }
+        repoForId(roomId).deleteRoom(roomId)
     }
 
     override fun observeBooks(roomId: String): Flow<List<ReadingBook>> =
-        if (roomId.isSharedId()) {
-            requireNotNull(cloud) { "Shared rooms are unavailable." }.observeBooks(roomId)
-        } else {
-            local.observeBooks(roomId)
-        }
+        repoForId(roomId).observeBooks(roomId)
 
     override suspend fun refreshRoomBooks(roomId: String) {
-        if (roomId.isSharedId()) {
-            requireNotNull(cloud) { "Shared rooms are unavailable." }.refreshRoomBooks(roomId)
-        } else {
-            local.refreshRoomBooks(roomId)
-        }
+        repoForId(roomId).refreshRoomBooks(roomId)
     }
 
     override suspend fun refreshLibrary() {
@@ -68,19 +52,10 @@ class CombinedRoomRepository(
     }
 
     override suspend fun addBook(roomId: String, title: String, documentUri: String): ReadingBook =
-        if (roomId.isSharedId()) {
-            requireNotNull(cloud) { "Shared rooms are unavailable." }
-                .addBook(roomId, title, documentUri)
-        } else {
-            local.addBook(roomId, title, documentUri)
-        }
+        repoForId(roomId).addBook(roomId, title, documentUri)
 
     override suspend fun removeBook(bookId: String) {
-        if (bookId.isSharedId()) {
-            requireNotNull(cloud) { "Shared rooms are unavailable." }.removeBook(bookId)
-        } else {
-            local.removeBook(bookId)
-        }
+        repoForId(bookId).removeBook(bookId)
     }
 
     override suspend fun inviteRoomUser(
@@ -88,19 +63,19 @@ class CombinedRoomRepository(
         username: String,
         permissions: RoomPermissions
     ) {
-        requireNotNull(cloud) { "Room invitations are unavailable." }
+        requireCloud("Room invitations are unavailable.")
             .inviteRoomUser(roomId, username, permissions)
     }
 
     override suspend fun listRoomMembers(roomId: String): List<RoomMember> =
-        requireNotNull(cloud) { "Shared room members are unavailable." }
+        requireCloud("Shared room members are unavailable.")
             .listRoomMembers(roomId)
 
     override suspend fun listPendingRoomInvitations(): PendingRoomInvitations =
         cloud?.listPendingRoomInvitations() ?: PendingRoomInvitations()
 
     override suspend fun respondToRoomInvitation(invitationId: String, accept: Boolean) {
-        requireNotNull(cloud) { "Room invitations are unavailable." }
+        requireCloud("Room invitations are unavailable.")
             .respondToRoomInvitation(invitationId, accept)
     }
 
@@ -109,22 +84,22 @@ class CombinedRoomRepository(
         userId: String,
         permissions: RoomPermissions
     ) {
-        requireNotNull(cloud) { "Room member management is unavailable." }
+        requireCloud("Room member management is unavailable.")
             .updateRoomMemberPermissions(roomId, userId, permissions)
     }
 
     override suspend fun removeRoomMember(roomId: String, userId: String) {
-        requireNotNull(cloud) { "Room member management is unavailable." }
+        requireCloud("Room member management is unavailable.")
             .removeRoomMember(roomId, userId)
     }
 
     override suspend fun deleteAccount() {
-        requireNotNull(cloud) { "Account deletion is unavailable in guest mode." }.deleteAccount()
+        requireCloud("Account deletion is unavailable in guest mode.").deleteAccount()
     }
 
     override suspend fun resolveDocumentUri(documentUri: String): String =
         if (documentUri.startsWith(SHARED_DOCUMENT_PREFIX)) {
-            requireNotNull(cloud) { "Shared PDF storage is unavailable." }
+            requireCloud("Shared PDF storage is unavailable.")
                 .resolveDocumentUri(documentUri)
         } else {
             documentUri
@@ -133,7 +108,12 @@ class CombinedRoomRepository(
     override fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>> =
         cloud?.observeAllBooksWithProgress() ?: local.observeAllBooksWithProgress()
 
-    private fun String.isSharedId(): Boolean = startsWith(SHARED_ID_PREFIX)
+    private fun repoForId(id: String): RoomRepository =
+        if (id.startsWith(SHARED_ID_PREFIX)) requireCloud() else local
+
+    private fun requireCloud(
+        message: String = "Shared rooms are unavailable."
+    ): CloudLibraryProvider = requireNotNull(cloud) { message }
 
     companion object {
         const val SHARED_ID_PREFIX = "cloud:"

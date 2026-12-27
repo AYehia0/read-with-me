@@ -1,23 +1,16 @@
 package com.example.musamer.ui.rooms
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -31,7 +24,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.unit.dp
 import android.widget.Toast
 import android.util.Log
 import com.example.musamer.BuildConfig
@@ -55,7 +47,6 @@ private enum class HomeTab(val label: String, val pageTitle: String, val iconRes
     PROFILE(label = "Profile", pageTitle = "Profile", iconRes = R.drawable.ic_person)
 }
 private const val HOME_SCREEN_LOG_TAG = "HomeScreen"
-private val USERNAME_PATTERN = Regex("^[a-zA-Z0-9_]{3,24}$")
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -286,249 +277,131 @@ fun HomeScreen(
     }
 
     if (showDeleteAccountDialog && onDeleteAccount != null) {
-        AlertDialog(
-            onDismissRequest = { if (!deleteAccountBusy) showDeleteAccountDialog = false },
-            title = { Text("Delete account?") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("This deletes your account, your rooms, your shared PDFs, and your comments and highlights. You cannot undo this.")
-                    deleteAccountError?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
+        DeleteAccountDialog(
+            busy = deleteAccountBusy,
+            error = deleteAccountError,
+            onConfirm = {
+                deleteAccountBusy = true
+                deleteAccountError = null
+                scope.launch {
+                    try {
+                        onDeleteAccount()
+                        showDeleteAccountDialog = false
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        deleteAccountError = error.message
+                            ?: "The account could not be deleted. Try again."
+                    } finally {
+                        deleteAccountBusy = false
                     }
                 }
             },
-            confirmButton = {
-                TextButton(
-                    enabled = !deleteAccountBusy,
-                    onClick = {
-                        deleteAccountBusy = true
-                        deleteAccountError = null
-                        scope.launch {
-                            try {
-                                onDeleteAccount()
-                                showDeleteAccountDialog = false
-                            } catch (error: Exception) {
-                                if (error is CancellationException) throw error
-                                deleteAccountError = error.message
-                                    ?: "The account could not be deleted. Try again."
-                            } finally {
-                                deleteAccountBusy = false
-                            }
-                        }
-                    }
-                ) {
-                    Text(if (deleteAccountBusy) "Deleting..." else "Delete")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !deleteAccountBusy,
-                    onClick = { showDeleteAccountDialog = false }
-                ) {
-                    Text("Cancel")
-                }
-            }
+            onDismiss = { showDeleteAccountDialog = false }
         )
     }
 
     if (showCreateDialog) {
-        AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
-            title = { Text("Create room") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = roomName,
-                        onValueChange = { roomName = it },
-                        label = { Text("Room name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    Text(
-                        text = if (sharedRoomsEnabled) {
-                            "This room will be shared with your account and its members."
-                        } else {
-                            "This room and its books will be saved on this device."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = roomName.isNotBlank(),
-                    onClick = {
-                        val name = roomName.trim()
-                        if (name.isNotEmpty()) {
-                            scope.launch {
-                                try {
-                                    val room = repository.createRoom(name)
-                                    selectedRoomId = room.id
-                                    showCreateDialog = false
-                                } catch (error: Exception) {
-                                    if (error is CancellationException) throw error
-                                    if (BuildConfig.DEBUG) {
-                                        Log.e(HOME_SCREEN_LOG_TAG, "Room creation failed", error)
-                                    }
-                                    Toast.makeText(
-                                        context,
-                                        error.message ?: "The room could not be created.",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
+        CreateRoomDialog(
+            roomName = roomName,
+            sharedRoomsEnabled = sharedRoomsEnabled,
+            onRoomNameChange = { roomName = it },
+            onConfirm = {
+                val name = roomName.trim()
+                if (name.isNotEmpty()) {
+                    scope.launch {
+                        try {
+                            val room = repository.createRoom(name)
+                            selectedRoomId = room.id
+                            showCreateDialog = false
+                        } catch (error: Exception) {
+                            if (error is CancellationException) throw error
+                            if (BuildConfig.DEBUG) {
+                                Log.e(HOME_SCREEN_LOG_TAG, "Room creation failed", error)
                             }
+                            Toast.makeText(
+                                context,
+                                error.message ?: "The room could not be created.",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
-                ) { Text("Create") }
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancel") }
-            }
+            onDismiss = { showCreateDialog = false }
         )
     }
 
     if (showJoinDialog) {
-        AlertDialog(
-            onDismissRequest = { showJoinDialog = false },
-            title = { Text("Join a shared room") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = roomCode,
-                        onValueChange = { roomCode = it.uppercase().take(9) },
-                        label = { Text("Room code") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    Text(
-                        "The room owner must approve your request before you join.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    joinError?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = roomCode.isNotBlank(),
-                    onClick = {
-                        scope.launch {
-                            try {
-                                val code = roomCode.trim().uppercase()
-                                if (rooms.any { it.code.equals(code, ignoreCase = true) }) {
-                                    joinError = "You are already a member of this room."
-                                    return@launch
-                                }
-                                when (val result = repository.joinRoomByCode(code)) {
-                                    is RoomCodeJoinResult.Joined -> {
-                                        selectedRoomId = result.room.id
-                                        showJoinDialog = false
-                                    }
-                                    is RoomCodeJoinResult.ApprovalRequested -> {
-                                        showJoinDialog = false
-                                        Toast.makeText(
-                                            context,
-                                            "Join request sent to the owner of ${result.roomName}.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                }
-                            } catch (error: Exception) {
-                                if (error is CancellationException) throw error
-                                joinError = error.message ?: "Could not join this room."
-                                if (BuildConfig.DEBUG) {
-                                    Log.e(HOME_SCREEN_LOG_TAG, "Joining room failed", error)
-                                }
+        JoinRoomDialog(
+            roomCode = roomCode,
+            joinError = joinError,
+            onRoomCodeChange = { roomCode = it },
+            onConfirm = {
+                scope.launch {
+                    try {
+                        val code = roomCode.trim().uppercase()
+                        if (rooms.any { it.code.equals(code, ignoreCase = true) }) {
+                            joinError = "You are already a member of this room."
+                            return@launch
+                        }
+                        when (val result = repository.joinRoomByCode(code)) {
+                            is RoomCodeJoinResult.Joined -> {
+                                selectedRoomId = result.room.id
+                                showJoinDialog = false
+                            }
+                            is RoomCodeJoinResult.ApprovalRequested -> {
+                                showJoinDialog = false
+                                Toast.makeText(
+                                    context,
+                                    "Join request sent to the owner of ${result.roomName}.",
+                                    Toast.LENGTH_LONG
+                                ).show()
                             }
                         }
-                    }
-                ) { Text("Request to join") }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            showJoinDialog = false
-                            openCreateRoom()
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        joinError = error.message ?: "Could not join this room."
+                        if (BuildConfig.DEBUG) {
+                            Log.e(HOME_SCREEN_LOG_TAG, "Joining room failed", error)
                         }
-                    ) { Text("Create new room") }
-                    TextButton(onClick = { showJoinDialog = false }) { Text("Cancel") }
+                    }
                 }
-            }
+            },
+            onCreateNewRoom = {
+                showJoinDialog = false
+                openCreateRoom()
+            },
+            onDismiss = { showJoinDialog = false }
         )
     }
 
     if (showProfileDialog && profile != null) {
-        AlertDialog(
-            onDismissRequest = { showProfileDialog = false },
-            title = { Text("Edit profile") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = profileName,
-                        onValueChange = {
-                            profileName = it.take(80)
-                            profileError = null
-                        },
-                        label = { Text("Display name") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    OutlinedTextField(
-                        value = profileUsername,
-                        onValueChange = {
-                            profileUsername = it.take(24)
-                            profileError = null
-                        },
-                        label = { Text("Username") },
-                        supportingText = {
-                            Text("3–24 letters, numbers, or underscores. Usernames must be unique.")
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    profileError?.let {
-                        Text(
-                            text = it,
-                            color = MaterialTheme.colorScheme.error,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+        EditProfileDialog(
+            displayName = profileName,
+            username = profileUsername,
+            error = profileError,
+            onDisplayNameChange = {
+                profileName = it
+                profileError = null
+            },
+            onUsernameChange = {
+                profileUsername = it
+                profileError = null
+            },
+            onConfirm = {
+                scope.launch {
+                    try {
+                        onUpdateUsername?.invoke(profileUsername.trim().lowercase())
+                        onUpdateDisplayName?.invoke(profileName.trim())
+                        showProfileDialog = false
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        Log.e(HOME_SCREEN_LOG_TAG, "Profile update failed", error)
+                        profileError = profileUpdateError(error)
                     }
                 }
             },
-            confirmButton = {
-                TextButton(
-                    enabled = profileName.isNotBlank() &&
-                        USERNAME_PATTERN.matches(profileUsername.trim()),
-                    onClick = {
-                        scope.launch {
-                            try {
-                                onUpdateUsername?.invoke(profileUsername.trim().lowercase())
-                                onUpdateDisplayName?.invoke(profileName.trim())
-                                showProfileDialog = false
-                            } catch (error: Exception) {
-                                if (error is CancellationException) throw error
-                                android.util.Log.e("HomeScreen", "Profile update failed", error)
-                                profileError = profileUpdateError(error)
-                            }
-                        }
-                    }
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showProfileDialog = false }) { Text("Cancel") }
-            }
+            onDismiss = { showProfileDialog = false }
         )
     }
 }

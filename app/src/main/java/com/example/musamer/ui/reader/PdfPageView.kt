@@ -190,6 +190,9 @@ internal fun PdfPage(
                         contentScale = ContentScale.FillBounds,
                         modifier = Modifier.fillMaxSize()
                     )
+                    val activeColor = if (highlighterMode) highlightColor else penColor
+                    val activeWidthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
+                    else FREEHAND_STROKE_WIDTH_RATIO
                     val drawingModifier = if (drawingMode) {
                         Modifier.fillMaxSize().pointerInput(
                             bookId, pageNumber, drawingMode, highlighterMode, eraserMode,
@@ -198,6 +201,20 @@ internal fun PdfPage(
                             val canvasWidth = size.width
                             val canvasHeight = size.height
                             val erasedStrokeIds = mutableSetOf<String>()
+                            fun runStrokeAction(fallbackError: String, block: suspend () -> Unit) {
+                                scope.launch {
+                                    try {
+                                        block()
+                                    } catch (error: Exception) {
+                                        if (error is CancellationException) throw error
+                                        Toast.makeText(
+                                            context,
+                                            error.message ?: fallbackError,
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            }
                             fun eraseAt(position: Offset) {
                                 activeStroke = listOf(position.toNormalized(canvasWidth, canvasHeight))
                                 val hitStrokes = currentSavedStrokes.asSequence()
@@ -219,29 +236,20 @@ internal fun PdfPage(
                                     .toList()
                                 if (hitStrokes.isNotEmpty()) {
                                     erasedStrokeIds.addAll(hitStrokes.map(FreehandStroke::id))
-                                    scope.launch {
-                                        try {
-                                            val localIds = hitStrokes.filterNot(FreehandStroke::isShared)
-                                                .map(FreehandStroke::id)
-                                            val sharedIds = hitStrokes.filter(FreehandStroke::isShared)
-                                                .map(FreehandStroke::id)
-                                            if (localIds.isNotEmpty()) {
-                                                annotationRepository.eraseFreehandStrokes(localIds)
-                                            }
-                                            if (sharedIds.isNotEmpty()) {
-                                                requireNotNull(sharedAnnotationRepository)
-                                                    .eraseSharedStrokes(
-                                                        requireNotNull(sharedBookId),
-                                                        sharedIds
-                                                    )
-                                            }
-                                        } catch (error: Exception) {
-                                            if (error is CancellationException) throw error
-                                            Toast.makeText(
-                                                context,
-                                                error.message ?: "The stroke could not be erased.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
+                                    runStrokeAction("The stroke could not be erased.") {
+                                        val localIds = hitStrokes.filterNot(FreehandStroke::isShared)
+                                            .map(FreehandStroke::id)
+                                        val sharedIds = hitStrokes.filter(FreehandStroke::isShared)
+                                            .map(FreehandStroke::id)
+                                        if (localIds.isNotEmpty()) {
+                                            annotationRepository.eraseFreehandStrokes(localIds)
+                                        }
+                                        if (sharedIds.isNotEmpty()) {
+                                            requireNotNull(sharedAnnotationRepository)
+                                                .eraseSharedStrokes(
+                                                    requireNotNull(sharedBookId),
+                                                    sharedIds
+                                                )
                                         }
                                     }
                                 }
@@ -283,36 +291,25 @@ internal fun PdfPage(
                                 val points = activeStroke
                                 activeStroke = emptyList()
                                 if (shouldSaveStroke && !eraserMode && points.isNotEmpty()) {
-                                    scope.launch {
-                                        try {
-                                            val stroke = FreehandStroke(
-                                                id = UUID.randomUUID().toString(),
-                                                bookId = bookId,
-                                                pageNumber = pageNumber,
-                                                points = encodePoints(points),
-                                                strokeColor = if (highlighterMode) highlightColor
-                                                else penColor,
-                                                strokeWidthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
-                                                else FREEHAND_STROKE_WIDTH_RATIO
+                                    runStrokeAction("The stroke could not be saved.") {
+                                        val stroke = FreehandStroke(
+                                            id = UUID.randomUUID().toString(),
+                                            bookId = bookId,
+                                            pageNumber = pageNumber,
+                                            points = encodePoints(points),
+                                            strokeColor = activeColor,
+                                            strokeWidthRatio = activeWidthRatio
+                                        )
+                                        if (sharedBookId != null) {
+                                            requireNotNull(sharedAnnotationRepository) {
+                                                "Shared strokes are unavailable."
+                                            }.addSharedStroke(
+                                                stroke,
+                                                if (highlighterMode) SharedStrokeType.HIGHLIGHTER
+                                                else SharedStrokeType.PEN
                                             )
-                                            if (sharedBookId != null) {
-                                                requireNotNull(sharedAnnotationRepository) {
-                                                    "Shared strokes are unavailable."
-                                                }.addSharedStroke(
-                                                    stroke,
-                                                    if (highlighterMode) SharedStrokeType.HIGHLIGHTER
-                                                    else SharedStrokeType.PEN
-                                                )
-                                            } else {
-                                                annotationRepository.addFreehandStroke(stroke)
-                                            }
-                                        } catch (error: Exception) {
-                                            if (error is CancellationException) throw error
-                                            Toast.makeText(
-                                                context,
-                                                error.message ?: "The stroke could not be saved.",
-                                                Toast.LENGTH_LONG
-                                            ).show()
+                                        } else {
+                                            annotationRepository.addFreehandStroke(stroke)
                                         }
                                     }
                                 }
@@ -343,9 +340,8 @@ internal fun PdfPage(
                         } else {
                             drawFreehandStroke(
                                 points = activeStroke,
-                                color = if (highlighterMode) highlightColor else penColor,
-                                widthRatio = if (highlighterMode) HIGHLIGHT_STROKE_WIDTH_RATIO
-                                else FREEHAND_STROKE_WIDTH_RATIO
+                                color = activeColor,
+                                widthRatio = activeWidthRatio
                             )
                         }
                     }

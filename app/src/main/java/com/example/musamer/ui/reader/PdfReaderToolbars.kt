@@ -4,8 +4,10 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -57,83 +60,59 @@ internal fun ReaderTopBar(
         if (showAnnotations) R.string.hide_annotations else R.string.show_annotations
     )
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+    ReaderTopBarContainer(
+        title = bookTitle.ifBlank { "Document" },
+        pageNumber = pageNumber,
+        pageCount = pageCount,
+        rowPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
+        leadingContent = {
+            IconButton(
+                onClick = onOpenHome,
+                modifier = Modifier.semantics { contentDescription = "Open home screen" }
             ) {
-                IconButton(
-                    onClick = onOpenHome,
-                    modifier = Modifier.semantics { contentDescription = "Open home screen" }
-                ) {
-                    Icon(painterResource(R.drawable.ic_home), contentDescription = null)
+                Icon(painterResource(R.drawable.ic_home), contentDescription = null)
+            }
+            AppLogo(Modifier.size(28.dp))
+        },
+        titlePadding = PaddingValues(horizontal = 4.dp),
+        trailingContent = {
+            IconButton(
+                onClick = onAddComment,
+                modifier = Modifier.semantics { contentDescription = "Open page comments" }
+            ) {
+                Icon(painterResource(R.drawable.ic_comment), contentDescription = null)
+            }
+            IconButton(
+                onClick = onToggleAnnotations,
+                modifier = Modifier.semantics {
+                    contentDescription = annotationVisibilityDescription
                 }
-                AppLogo(Modifier.size(28.dp))
-                Column(modifier = Modifier.weight(1f).padding(horizontal = 4.dp)) {
-                    AppBrandNameText(
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = bookTitle.ifBlank { "Document" },
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        text = "Page ${pageNumber + 1} of ${pageCount.takeIf { it > 0 } ?: "…"}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (showAnnotations) R.drawable.ic_visibility
+                        else R.drawable.ic_visibility_off
+                    ),
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
+            if (canEdit) {
                 IconButton(
-                    onClick = onAddComment,
-                    modifier = Modifier.semantics { contentDescription = "Open page comments" }
-                ) {
-                    Icon(painterResource(R.drawable.ic_comment), contentDescription = null)
-                }
-                IconButton(
-                    onClick = onToggleAnnotations,
+                    onClick = onToggleDrawing,
                     modifier = Modifier.semantics {
-                        contentDescription = annotationVisibilityDescription
+                        contentDescription = "Open pen and highlighter tools"
                     }
                 ) {
                     Icon(
-                        painter = painterResource(
-                            if (showAnnotations) R.drawable.ic_visibility
-                            else R.drawable.ic_visibility_off
-                        ),
+                        painter = painterResource(R.drawable.ic_draw),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
-                if (canEdit) {
-                    IconButton(
-                        onClick = onToggleDrawing,
-                        modifier = Modifier.semantics {
-                            contentDescription = "Open pen and highlighter tools"
-                        }
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_draw),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
-                }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
-    }
+    )
 }
 
 @Composable
@@ -148,14 +127,7 @@ internal fun ReaderBottomBar(
     onResetZoom: () -> Unit = {},
     onGoToPage: () -> Unit = {}
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        shape = CircleShape,
-        shadowElevation = 6.dp,
-        tonalElevation = 4.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    ) {
+    ReaderFloatingPill(shape = CircleShape) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -237,62 +209,43 @@ internal fun DrawingTopBar(
     onRedo: () -> Unit,
     onDone: () -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer,
-        tonalElevation = 2.dp
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+    ReaderTopBarContainer(
+        title = "Drawing",
+        pageNumber = pageNumber,
+        pageCount = pageCount,
+        rowPadding = PaddingValues(start = 16.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        leadingContent = {
+            AppLogo(Modifier.size(28.dp))
+            Spacer(Modifier.width(8.dp))
+        },
+        titlePadding = PaddingValues(0.dp),
+        trailingContent = {
+            IconButton(
+                onClick = onUndo,
+                enabled = canUndo,
+                modifier = Modifier.semantics {
+                    contentDescription = "Undo last stroke on current page"
+                }
             ) {
-                AppLogo(Modifier.size(28.dp))
-                Spacer(Modifier.width(8.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    AppBrandNameText(
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text("Drawing", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        text = "Page ${pageNumber + 1} of ${pageCount.takeIf { it > 0 } ?: "…"}",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFeatureSettings = "tnum"
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                IconButton(
-                    onClick = onUndo,
-                    enabled = canUndo,
-                    modifier = Modifier.semantics {
-                        contentDescription = "Undo last stroke on current page"
-                    }
-                ) {
-                    Icon(painterResource(R.drawable.ic_undo), contentDescription = null)
-                }
-                IconButton(
-                    onClick = onRedo,
-                    enabled = canRedo,
-                    modifier = Modifier.semantics {
-                        contentDescription = "Redo stroke on current page"
-                    }
-                ) {
-                    Icon(painterResource(R.drawable.ic_redo), contentDescription = null)
-                }
-                Spacer(Modifier.width(4.dp))
-                FilledTonalButton(
-                    onClick = onDone,
-                    shape = CircleShape,
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
-                ) { Text("Done") }
+                Icon(painterResource(R.drawable.ic_undo), contentDescription = null)
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+            IconButton(
+                onClick = onRedo,
+                enabled = canRedo,
+                modifier = Modifier.semantics {
+                    contentDescription = "Redo stroke on current page"
+                }
+            ) {
+                Icon(painterResource(R.drawable.ic_redo), contentDescription = null)
+            }
+            Spacer(Modifier.width(4.dp))
+            FilledTonalButton(
+                onClick = onDone,
+                shape = CircleShape,
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp)
+            ) { Text("Done") }
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -308,14 +261,7 @@ internal fun DrawingBottomBar(
     onPenColor: (Int) -> Unit,
     onHighlightColor: (Int) -> Unit
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-        shape = RoundedCornerShape(28.dp),
-        shadowElevation = 6.dp,
-        tonalElevation = 4.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-    ) {
+    ReaderFloatingPill(shape = RoundedCornerShape(28.dp)) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -395,6 +341,71 @@ internal fun DrawingBottomBar(
             }
         }
     }
+}
+
+@Composable
+private fun ReaderTopBarContainer(
+    title: String,
+    pageNumber: Int,
+    pageCount: Int,
+    rowPadding: PaddingValues,
+    titlePadding: PaddingValues,
+    leadingContent: @Composable RowScope.() -> Unit,
+    trailingContent: @Composable RowScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        tonalElevation = 2.dp
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(rowPadding),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                leadingContent()
+                Column(modifier = Modifier.weight(1f).padding(titlePadding)) {
+                    AppBrandNameText(
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Page ${pageNumber + 1} of ${pageCount.takeIf { it > 0 } ?: "…"}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                trailingContent()
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        }
+    }
+}
+
+@Composable
+private fun ReaderFloatingPill(
+    shape: Shape,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+        shape = shape,
+        shadowElevation = 6.dp,
+        tonalElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+        content = { Column(content = content) }
+    )
 }
 
 @Composable

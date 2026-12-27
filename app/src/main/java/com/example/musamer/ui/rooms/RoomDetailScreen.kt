@@ -1,14 +1,11 @@
 package com.example.musamer.ui.rooms
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,20 +22,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,8 +57,8 @@ import com.example.musamer.domain.repository.RoomRepository
 import com.example.musamer.ui.components.AppCard
 import com.example.musamer.ui.components.AppTopBar
 import com.example.musamer.ui.reader.BookCoverImage
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -103,6 +95,16 @@ internal fun RoomDetailScreen(
         joinRequests = repository.listPendingRoomInvitations().joinRequests
             .filter { it.roomId == room.id && it.requestType == "code_request" }
     }
+    fun runRoomAction(fallbackError: String, block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                showRoomError(context, error.message ?: fallbackError)
+            }
+        }
+    }
     LaunchedEffect(repository, room.id, room.isShared) {
         try {
             // Load the PDF list and the member list of this room at the same time.
@@ -125,13 +127,9 @@ internal fun RoomDetailScreen(
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            scope.launch {
-                try {
-                    val title = withContext(Dispatchers.IO) { documentDisplayName(context, uri) }
-                    repository.addBook(room.id, title, uri.toString())
-                } catch (error: Exception) {
-                    showRoomError(context, error.message ?: "The PDF could not be added.")
-                }
+            runRoomAction("The PDF could not be added.") {
+                val title = withContext(Dispatchers.IO) { documentDisplayName(context, uri) }
+                repository.addBook(room.id, title, uri.toString())
             }
         }
     }
@@ -252,13 +250,8 @@ internal fun RoomDetailScreen(
                                     }) { Text("Invite by username") }
                                 }
                                 TextButton(onClick = {
-                                    scope.launch {
-                                        try {
-                                            refreshRoomAccess()
-                                        } catch (error: Exception) {
-                                            if (error is CancellationException) throw error
-                                            showRoomError(context, error.message ?: "Room members could not be refreshed.")
-                                        }
+                                    runRoomAction("Room members could not be refreshed.") {
+                                        refreshRoomAccess()
                                     }
                                 }) { Text("Refresh") }
                             }
@@ -281,13 +274,9 @@ internal fun RoomDetailScreen(
                                             Text("Permissions")
                                         }
                                         TextButton(onClick = {
-                                            scope.launch {
-                                                try {
-                                                    repository.removeRoomMember(room.id, member.userId)
-                                                    refreshRoomAccess()
-                                                } catch (error: Exception) {
-                                                    showRoomError(context, error.message ?: "The member could not be removed.")
-                                                }
+                                            runRoomAction("The member could not be removed.") {
+                                                repository.removeRoomMember(room.id, member.userId)
+                                                refreshRoomAccess()
                                             }
                                         }) { Text("Remove") }
                                     }
@@ -304,23 +293,15 @@ internal fun RoomDetailScreen(
                                         modifier = Modifier.weight(1f)
                                     )
                                     TextButton(onClick = {
-                                        scope.launch {
-                                            try {
-                                                repository.respondToRoomInvitation(invitation.id, true)
-                                                refreshRoomAccess()
-                                            } catch (error: Exception) {
-                                                showRoomError(context, error.message ?: "The request could not be accepted.")
-                                            }
+                                        runRoomAction("The request could not be accepted.") {
+                                            repository.respondToRoomInvitation(invitation.id, true)
+                                            refreshRoomAccess()
                                         }
                                     }) { Text("Accept") }
                                     TextButton(onClick = {
-                                        scope.launch {
-                                            try {
-                                                repository.respondToRoomInvitation(invitation.id, false)
-                                                refreshRoomAccess()
-                                            } catch (error: Exception) {
-                                                showRoomError(context, error.message ?: "The request could not be declined.")
-                                            }
+                                        runRoomAction("The request could not be declined.") {
+                                            repository.respondToRoomInvitation(invitation.id, false)
+                                            refreshRoomAccess()
                                         }
                                     }) { Text("Decline") }
                                 }
@@ -490,217 +471,89 @@ internal fun RoomDetailScreen(
     }
 
     if (showRenameDialog) {
-        AlertDialog(
-            onDismissRequest = { showRenameDialog = false },
-            title = { Text("Rename room") },
-            text = {
-                OutlinedTextField(
-                    value = roomNameDraft,
-                    onValueChange = { roomNameDraft = it },
-                    label = { Text("Room name") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp)
-                )
+        RenameRoomDialog(
+            roomName = roomNameDraft,
+            onRoomNameChange = { roomNameDraft = it },
+            onConfirm = {
+                val newName = roomNameDraft.trim()
+                runRoomAction("The room could not be renamed.") {
+                    repository.renameRoom(room.id, newName)
+                    showRenameDialog = false
+                }
             },
-            confirmButton = {
-                TextButton(
-                    enabled = roomNameDraft.isNotBlank(),
-                    onClick = {
-                        val newName = roomNameDraft.trim()
-                        scope.launch {
-                            try {
-                                repository.renameRoom(room.id, newName)
-                                showRenameDialog = false
-                            } catch (error: Exception) {
-                                showRoomError(context, error.message ?: "The room could not be renamed.")
-                            }
-                        }
-                    }
-                ) { Text("Save") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showRenameDialog = false }) { Text("Cancel") }
-            }
+            onDismiss = { showRenameDialog = false }
         )
     }
 
     if (showInviteDialog) {
-        AlertDialog(
-            onDismissRequest = { showInviteDialog = false },
-            title = { Text("Invite to ${room.name}") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = inviteUsername,
-                        onValueChange = { inviteUsername = it.lowercase().filter { char -> char.isLetterOrDigit() || char == '_' }.take(24) },
-                        label = { Text("Username") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    inviteError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    PermissionChoices(invitePermissions) { invitePermissions = it }
-                    Text(
-                        "They must accept the invitation before joining.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+        InviteMemberDialog(
+            roomName = room.name,
+            username = inviteUsername,
+            permissions = invitePermissions,
+            error = inviteError,
+            onUsernameChange = { inviteUsername = it },
+            onPermissionsChange = { invitePermissions = it },
+            onConfirm = {
+                scope.launch {
+                    try {
+                        val username = inviteUsername.trim()
+                        if (roomMembers.any { it.username.equals(username, ignoreCase = true) }) {
+                            inviteError = "That user is already a room member."
+                            return@launch
+                        }
+                        repository.inviteRoomUser(room.id, username, invitePermissions)
+                        showInviteDialog = false
+                        Toast.makeText(context, "Invitation sent.", Toast.LENGTH_SHORT).show()
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        inviteError = error.message ?: "Could not invite that user."
+                    }
                 }
             },
-            confirmButton = {
-                TextButton(
-                    enabled = inviteUsername.length >= 3,
-                    onClick = {
-                        scope.launch {
-                            try {
-                                val username = inviteUsername.trim()
-                                if (roomMembers.any { it.username.equals(username, ignoreCase = true) }) {
-                                    inviteError = "That user is already a room member."
-                                    return@launch
-                                }
-                                repository.inviteRoomUser(room.id, username, invitePermissions)
-                                showInviteDialog = false
-                                Toast.makeText(context, "Invitation sent.", Toast.LENGTH_SHORT).show()
-                            } catch (error: Exception) {
-                                inviteError = error.message ?: "Could not invite that user."
-                            }
-                        }
-                    }
-                ) { Text("Invite") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showInviteDialog = false }) { Text("Cancel") }
-            }
+            onDismiss = { showInviteDialog = false }
         )
     }
 
     if (showDeleteRoomDialog) {
-        AlertDialog(
-            onDismissRequest = { showDeleteRoomDialog = false },
-            title = { Text("Delete room?") },
-            text = {
-                Text(
-                    "This removes the room and its saved progress. Shared PDFs are deleted for all members; original files on your device remain."
-                )
+        DeleteRoomDialog(
+            onConfirm = {
+                runRoomAction("The room could not be deleted.") {
+                    repository.deleteRoom(room.id)
+                    showDeleteRoomDialog = false
+                    onBack()
+                }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                repository.deleteRoom(room.id)
-                                showDeleteRoomDialog = false
-                                onBack()
-                            } catch (error: Exception) {
-                                showRoomError(context, error.message ?: "The room could not be deleted.")
-                            }
-                        }
-                    }
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDeleteRoomDialog = false }) { Text("Cancel") }
-            }
+            onDismiss = { showDeleteRoomDialog = false }
         )
     }
 
     memberToEdit?.let { member ->
-        var draft by remember(member.userId) { mutableStateOf(member.permissions) }
-        AlertDialog(
-            onDismissRequest = { memberToEdit = null },
-            title = { Text("Permissions for @${member.username}") },
-            text = { PermissionChoices(draft) { draft = it } },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                repository.updateRoomMemberPermissions(room.id, member.userId, draft)
-                                roomMembers = roomMembers.map {
-                                    if (it.userId == member.userId) it.copy(permissions = draft) else it
-                                }
-                                memberToEdit = null
-                            } catch (error: Exception) {
-                                showRoomError(context, error.message ?: "The permissions could not be changed.")
-                            }
-                        }
+        EditMemberPermissionsDialog(
+            member = member,
+            onSave = { draft ->
+                runRoomAction("The permissions could not be changed.") {
+                    repository.updateRoomMemberPermissions(room.id, member.userId, draft)
+                    roomMembers = roomMembers.map {
+                        if (it.userId == member.userId) it.copy(permissions = draft) else it
                     }
-                ) { Text("Save") }
+                    memberToEdit = null
+                }
             },
-            dismissButton = {
-                TextButton(onClick = { memberToEdit = null }) { Text("Cancel") }
-            }
+            onDismiss = { memberToEdit = null }
         )
     }
 
     bookToRemove?.let { book ->
-        AlertDialog(
-            onDismissRequest = { bookToRemove = null },
-            title = { Text("Remove book?") },
-            text = {
-                Text(
-                    if (book.isShared) {
-                        "Remove ${book.title} from this room? Its shared PDF will be deleted for all members; the original local file remains."
-                    } else {
-                        "Remove ${book.title} from this room? The PDF file on your device will remain."
-                    }
-                )
+        RemoveBookDialog(
+            book = book,
+            onConfirm = {
+                runRoomAction("The book could not be removed.") {
+                    repository.removeBook(book.id)
+                    bookToRemove = null
+                }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        scope.launch {
-                            try {
-                                repository.removeBook(book.id)
-                                bookToRemove = null
-                            } catch (error: Exception) {
-                                showRoomError(context, error.message ?: "The book could not be removed.")
-                            }
-                        }
-                    }
-                ) { Text("Remove") }
-            },
-            dismissButton = {
-                TextButton(onClick = { bookToRemove = null }) { Text("Cancel") }
-            }
+            onDismiss = { bookToRemove = null }
         )
-    }
-}
-
-@Composable
-private fun PermissionChoices(
-    permissions: RoomPermissions,
-    onChange: (RoomPermissions) -> Unit
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(
-            "What can this member do?",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface
-        )
-        PermissionChoice("Add PDFs", permissions.canAddBooks) {
-            onChange(permissions.copy(canAddBooks = it))
-        }
-        PermissionChoice("Delete PDFs", permissions.canRemoveBooks) {
-            onChange(permissions.copy(canRemoveBooks = it))
-        }
-        PermissionChoice("Comment and highlight", permissions.canAnnotate) {
-            onChange(permissions.copy(canAnnotate = it))
-        }
-    }
-}
-
-@Composable
-private fun PermissionChoice(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth().clickable { onCheckedChange(!checked) },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Text(label, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -714,13 +567,3 @@ private fun documentDisplayName(context: Context, uri: Uri): String =
     )?.use { cursor ->
         if (cursor.moveToFirst()) cursor.getString(0) else null
     } ?: "PDF"
-
-internal fun copyRoomCode(context: Context, roomCode: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("Room code", roomCode))
-    Toast.makeText(context, "Room code copied", Toast.LENGTH_SHORT).show()
-}
-
-private fun showRoomError(context: Context, message: String) {
-    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-}

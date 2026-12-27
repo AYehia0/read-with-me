@@ -115,6 +115,16 @@ fun PdfReaderScreen(
     var penColor by remember { mutableIntStateOf(FREEHAND_STROKE_COLOR) }
     var highlightColor by remember { mutableIntStateOf(HIGHLIGHT_YELLOW) }
 
+    fun runReaderAction(fallbackError: String, block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Toast.makeText(context, error.message ?: fallbackError, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val sharedBookId = activeBookId
         ?.takeIf { it.startsWith(CombinedRoomRepository.SHARED_ID_PREFIX) }
         ?.removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)
@@ -242,6 +252,28 @@ fun PdfReaderScreen(
     val canUndoInk = freehandHistory.any { it.undoneAt == null && it.canEdit }
     val canRedoInk = freehandHistory.any { it.undoneAt != null && it.canEdit }
 
+    fun toggleLastStrokeUndone(undo: Boolean) {
+        val bookId = activeBookId ?: return
+        val stroke = freehandHistory
+            .filter { (it.undoneAt == null) == undo && it.canEdit }
+            .maxByOrNull(FreehandStroke::createdAt)
+            ?: return
+        runReaderAction(if (undo) "The stroke could not be undone." else "The stroke could not be redone.") {
+            if (stroke.isShared) {
+                requireNotNull(sharedAnnotationRepository)
+                    .setSharedStrokeUndone(stroke.id, if (undo) System.currentTimeMillis() else null)
+            } else if (undo) {
+                annotationRepository.undoLastFreehandStroke(
+                    bookId = bookId,
+                    pageNumber = pageNumber,
+                    undoneAt = System.currentTimeMillis()
+                )
+            } else {
+                annotationRepository.redoLastFreehandStroke(bookId, pageNumber)
+            }
+        }
+    }
+
     LaunchedEffect(sharedAnnotationRepository, sharedBookId, pageNumber, showHome, documentUri, profile?.username, profile?.displayName) {
         if (
             sharedAnnotationRepository != null &&
@@ -320,30 +352,21 @@ fun PdfReaderScreen(
                         null
                     },
                     onOpenBook = { book ->
-                        scope.launch {
-                            try {
-                                val resolvedUri = roomRepository.resolveDocumentUri(book.documentUri)
-                                val progress = readingProgressRepository.getBookReadingProgress(book.id)
-                                activeBookId = book.id
-                                activeBookTitle = book.title
-                                activeBookCanComment = book.canComment
-                                lastOpenedBookId = book.id
-                                documentUri = resolvedUri
-                                pageNumber = progress?.currentPage ?: 0
-                                requestedPage = progress?.currentPage ?: 0
-                                pageRequestId += 1
-                                zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
-                                drawingMode = false
-                                controlsVisible = true
-                                showHome = false
-                            } catch (error: Exception) {
-                                if (error is CancellationException) throw error
-                                Toast.makeText(
-                                    context,
-                                    error.message ?: "The PDF could not be opened.",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
+                        runReaderAction("The PDF could not be opened.") {
+                            val resolvedUri = roomRepository.resolveDocumentUri(book.documentUri)
+                            val progress = readingProgressRepository.getBookReadingProgress(book.id)
+                            activeBookId = book.id
+                            activeBookTitle = book.title
+                            activeBookCanComment = book.canComment
+                            lastOpenedBookId = book.id
+                            documentUri = resolvedUri
+                            pageNumber = progress?.currentPage ?: 0
+                            requestedPage = progress?.currentPage ?: 0
+                            pageRequestId += 1
+                            zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
+                            drawingMode = false
+                            controlsVisible = true
+                            showHome = false
                         }
                     }
                 )
@@ -412,61 +435,8 @@ fun PdfReaderScreen(
                             pageCount = pageCount,
                             canUndo = canUndoInk,
                             canRedo = canRedoInk,
-                            onUndo = {
-                                val bookId = activeBookId ?: return@DrawingTopBar
-                                val stroke = freehandHistory
-                                    .filter { it.undoneAt == null && it.canEdit }
-                                    .maxByOrNull(FreehandStroke::createdAt)
-                                    ?: return@DrawingTopBar
-                                scope.launch {
-                                    try {
-                                        if (stroke.isShared) {
-                                            requireNotNull(sharedAnnotationRepository)
-                                                .setSharedStrokeUndone(
-                                                    stroke.id,
-                                                    System.currentTimeMillis()
-                                                )
-                                        } else {
-                                            annotationRepository.undoLastFreehandStroke(
-                                                bookId = bookId,
-                                                pageNumber = pageNumber,
-                                                undoneAt = System.currentTimeMillis()
-                                            )
-                                        }
-                                    } catch (error: Exception) {
-                                        if (error is CancellationException) throw error
-                                        Toast.makeText(
-                                            context,
-                                            error.message ?: "The stroke could not be undone.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                }
-                            },
-                            onRedo = {
-                                val bookId = activeBookId ?: return@DrawingTopBar
-                                val stroke = freehandHistory
-                                    .filter { it.undoneAt != null && it.canEdit }
-                                    .maxByOrNull(FreehandStroke::createdAt)
-                                    ?: return@DrawingTopBar
-                                scope.launch {
-                                    try {
-                                        if (stroke.isShared) {
-                                            requireNotNull(sharedAnnotationRepository)
-                                                .setSharedStrokeUndone(stroke.id, null)
-                                        } else {
-                                            annotationRepository.redoLastFreehandStroke(bookId, pageNumber)
-                                        }
-                                    } catch (error: Exception) {
-                                        if (error is CancellationException) throw error
-                                        Toast.makeText(
-                                            context,
-                                            error.message ?: "The stroke could not be redone.",
-                                            Toast.LENGTH_LONG
-                                        ).show()
-                                    }
-                                }
-                            },
+                            onUndo = { toggleLastStrokeUndone(undo = true) },
+                            onRedo = { toggleLastStrokeUndone(undo = false) },
                             onDone = {
                                 drawingMode = false
                                 eraserMode = false
@@ -564,47 +534,29 @@ fun PdfReaderScreen(
             },
             onCancelEditing = { editingCommentId = null },
             onSaveEdit = { comment, editedText ->
-                scope.launch {
-                    try {
-                        commentRepository.editPageComment(
-                            commentId = comment.id,
-                            content = editedText,
-                            updatedAt = System.currentTimeMillis(),
-                            isShared = comment.isShared
-                        )
-                        editingCommentId = null
-                    } catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        Toast.makeText(
-                            context,
-                            error.message ?: "The comment could not be updated.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
+                runReaderAction("The comment could not be updated.") {
+                    commentRepository.editPageComment(
+                        commentId = comment.id,
+                        content = editedText,
+                        updatedAt = System.currentTimeMillis(),
+                        isShared = comment.isShared
+                    )
+                    editingCommentId = null
                 }
             },
             onRequestDelete = { commentToDelete = it },
             onAddComment = { newComment ->
                 if (documentUri != null && newComment.isNotEmpty()) {
-                    scope.launch {
-                        try {
-                            commentRepository.addPageComment(
-                                documentUri = commentsDocumentUri,
-                                pageNumber = pageNumber,
-                                anchorText = commentAnchorText,
-                                content = newComment
-                            )
-                            commentDraft = ""
-                            commentAnchorText = null
-                            commentDialogVisible = false
-                        } catch (error: Exception) {
-                            if (error is CancellationException) throw error
-                            Toast.makeText(
-                                context,
-                                error.message ?: "The comment could not be saved.",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
+                    runReaderAction("The comment could not be saved.") {
+                        commentRepository.addPageComment(
+                            documentUri = commentsDocumentUri,
+                            pageNumber = pageNumber,
+                            anchorText = commentAnchorText,
+                            content = newComment
+                        )
+                        commentDraft = ""
+                        commentAnchorText = null
+                        commentDialogVisible = false
                     }
                 }
             },
@@ -653,23 +605,14 @@ fun PdfReaderScreen(
     commentToDelete?.let { comment ->
         DeleteCommentDialog(
             onConfirm = {
-                scope.launch {
-                    try {
-                        commentRepository.softDeletePageComment(
-                            commentId = comment.id,
-                            deletedAt = System.currentTimeMillis(),
-                            isShared = comment.isShared
-                        )
-                        if (editingCommentId == comment.id) editingCommentId = null
-                        commentToDelete = null
-                    } catch (error: Exception) {
-                        if (error is CancellationException) throw error
-                        Toast.makeText(
-                            context,
-                            error.message ?: "The comment could not be deleted.",
-                            Toast.LENGTH_LONG
-                        ).show()
-                    }
+                runReaderAction("The comment could not be deleted.") {
+                    commentRepository.softDeletePageComment(
+                        commentId = comment.id,
+                        deletedAt = System.currentTimeMillis(),
+                        isShared = comment.isShared
+                    )
+                    if (editingCommentId == comment.id) editingCommentId = null
+                    commentToDelete = null
                 }
             },
             onDismiss = { commentToDelete = null }

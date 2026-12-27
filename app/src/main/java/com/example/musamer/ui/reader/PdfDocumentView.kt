@@ -67,6 +67,17 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
+private fun pageTopOffsetInItem(
+    pageCount: Int,
+    renderedPageHeight: Float,
+    singlePageHeightPx: Float
+): Float =
+    if (pageCount == 1 && renderedPageHeight < singlePageHeightPx) {
+        (singlePageHeightPx - renderedPageHeight) / 2f
+    } else {
+        0f
+    }
+
 private data class ZoomAnchor(
     val pageIndex: Int,
     val normalizedX: Float,
@@ -156,11 +167,7 @@ internal fun PdfDocument(
         } else {
             anchorItem.size.toFloat()
         }
-        val pageTopInItem = if (pageCount == 1 && renderedPageHeight < singlePageHeightPx) {
-            (singlePageHeightPx - renderedPageHeight) / 2f
-        } else {
-            0f
-        }
+        val pageTopInItem = pageTopOffsetInItem(pageCount, renderedPageHeight, singlePageHeightPx)
         val normalizedY = ((screenY - (itemTopOnScreen + pageTopInItem)) / renderedPageHeight.coerceAtLeast(1f))
             .coerceIn(0f, 1f)
 
@@ -237,11 +244,11 @@ internal fun PdfDocument(
                 if (anchorItem != null) {
                     val itemTopOnScreen = anchorItem.offset.toFloat()
                     val renderedPageHeight = expectedRenderedHeight ?: anchorItem.size.toFloat()
-                    val pageTopInItem = if (pageCount == 1 && renderedPageHeight < singlePageHeightPx) {
-                        (singlePageHeightPx - renderedPageHeight) / 2f
-                    } else {
-                        0f
-                    }
+                    val pageTopInItem = pageTopOffsetInItem(
+                        pageCount,
+                        renderedPageHeight,
+                        singlePageHeightPx
+                    )
                     val currentAnchorY = itemTopOnScreen + pageTopInItem + anchor.normalizedY * renderedPageHeight
                     val deltaY = currentAnchorY - anchor.targetScreenY
                     if (abs(deltaY) > 0.5f) {
@@ -295,6 +302,15 @@ internal fun PdfDocument(
             var previousPanPosition: Offset? = null
             var isOneFingerPanning = false
             var panCanStart = false
+            fun finishPinch() {
+                if (!isPinching) return
+                isPinching = false
+                val finalRounded = effectiveZoom.roundToInt().coerceIn(50, 250)
+                if (finalRounded != lastReportedZoomInt) {
+                    lastReportedZoomInt = finalRounded
+                    currentOnZoomTo(effectiveZoom)
+                }
+            }
             do {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
                 val pressedPointers = event.changes.filter { it.pressed }
@@ -379,14 +395,7 @@ internal fun PdfDocument(
                         pressedPointers.forEach { it.consume() }
                     }
                 } else {
-                    if (isPinching) {
-                        isPinching = false
-                        val finalRounded = effectiveZoom.roundToInt().coerceIn(50, 250)
-                        if (finalRounded != lastReportedZoomInt) {
-                            lastReportedZoomInt = finalRounded
-                            currentOnZoomTo(effectiveZoom)
-                        }
-                    }
+                    finishPinch()
                     previousSpan = 0f
                     gestureMode = 0
 
@@ -437,14 +446,7 @@ internal fun PdfDocument(
                     }
                 }
             } while (event.changes.any { it.pressed })
-            if (isPinching) {
-                isPinching = false
-                val finalRounded = effectiveZoom.roundToInt().coerceIn(50, 250)
-                if (finalRounded != lastReportedZoomInt) {
-                    lastReportedZoomInt = finalRounded
-                    currentOnZoomTo(effectiveZoom)
-                }
-            }
+            finishPinch()
         }
     }
 

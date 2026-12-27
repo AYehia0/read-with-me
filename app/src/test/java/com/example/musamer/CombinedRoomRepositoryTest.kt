@@ -4,6 +4,7 @@ import com.example.musamer.data.remote.CombinedRoomRepository
 import com.example.musamer.domain.model.BookWithProgress
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
+import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.repository.CloudLibraryProvider
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -75,7 +76,7 @@ class CombinedRoomRepositoryTest {
 
         override fun observeRooms(): Flow<List<ReadingRoom>> = flowOf(rooms)
         override suspend fun createRoom(name: String): ReadingRoom = error("Unused in test")
-        override suspend fun joinRoomByCode(code: String): ReadingRoom = error("Unused in test")
+        override suspend fun joinRoomByCode(code: String): RoomCodeJoinResult = error("Unused in test")
         override suspend fun renameRoom(roomId: String, newName: String) = Unit
         override suspend fun deleteRoom(roomId: String) = Unit
         override fun observeBooks(roomId: String): Flow<List<ReadingBook>> = flowOf(emptyList())

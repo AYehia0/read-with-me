@@ -88,77 +88,65 @@ class SupabaseAuthRepository private constructor(
     }
 
     override suspend fun updateDisplayName(displayName: String) {
-        val user = client.auth.currentUserOrNull()
-            ?: error("Sign in before editing your profile")
         val normalizedName = displayName.trim()
         require(normalizedName.isNotEmpty()) { "Display name cannot be empty" }
         require(normalizedName.length <= 80) { "Display name must be 80 characters or fewer" }
-        if (workerUrl.isNotBlank() && workerUrl.startsWith("https://")) {
-            val token = client.auth.currentAccessTokenOrNull()
-                ?: throw IllegalStateException("Sign in before editing your profile")
-            return withContext(Dispatchers.IO) {
-                val connection = java.net.URL("$workerUrl/v1/profile").openConnection() as java.net.HttpURLConnection
-                try {
-                    connection.requestMethod = "PATCH"
-                    connection.doOutput = true
-                    connection.setRequestProperty("Content-Type", "application/json")
-                    connection.setRequestProperty("Authorization", "Bearer $token")
-                    val body = org.json.JSONObject().put("display_name", normalizedName).toString()
-                    connection.outputStream.use { it.write(body.toByteArray()) }
-                    val status = connection.responseCode
-                    if (status !in 200..299) {
-                        val error = connection.errorStream?.bufferedReader()?.use { it.readText() }
-                        val message = runCatching { org.json.JSONObject(error.orEmpty()).optString("error", "") }.getOrNull()
-                        throw IllegalStateException(
-                            if (message.isNullOrBlank()) "The display name could not be saved. Try again." else message
-                        )
-                    }
-                } finally {
-                    connection.disconnect()
-                }
-            }
-        }
-        client.from("profiles").update(
-            { set("display_name", normalizedName) }
-        ) {
-            filter { eq("id", user.id) }
-        }
+        updateProfileField(
+            field = "display_name",
+            value = normalizedName,
+            fallbackError = "The display name could not be saved. Try again."
+        )
     }
 
     override suspend fun updateUsername(username: String) {
-        val user = client.auth.currentUserOrNull()
-            ?: error("Sign in before editing your profile")
         val normalizedUsername = username.trim().lowercase()
         require(USERNAME_PATTERN.matches(normalizedUsername)) {
             "Username must be 3–24 characters using letters, numbers, or underscores."
         }
-        if (workerUrl.isNotBlank() && workerUrl.startsWith("https://")) {
+        updateProfileField(
+            field = "username",
+            value = normalizedUsername,
+            fallbackError = "The username could not be saved. Try again."
+        )
+    }
+
+    private suspend fun updateProfileField(
+        field: String,
+        value: String,
+        fallbackError: String
+    ) {
+        val user = client.auth.currentUserOrNull()
+            ?: error("Sign in before editing your profile")
+        if (isWorkerConfigured()) {
             val token = client.auth.currentAccessTokenOrNull()
                 ?: throw IllegalStateException("Sign in before editing your profile")
-            return withContext(Dispatchers.IO) {
-                val connection = java.net.URL("$workerUrl/v1/profile").openConnection() as java.net.HttpURLConnection
+            withContext(Dispatchers.IO) {
+                val connection = java.net.URL("$workerUrl/v1/profile")
+                    .openConnection() as java.net.HttpURLConnection
                 try {
                     connection.requestMethod = "PATCH"
                     connection.doOutput = true
                     connection.setRequestProperty("Content-Type", "application/json")
                     connection.setRequestProperty("Authorization", "Bearer $token")
-                    val body = org.json.JSONObject().put("username", normalizedUsername).toString()
+                    val body = org.json.JSONObject().put(field, value).toString()
                     connection.outputStream.use { it.write(body.toByteArray()) }
-                    val status = connection.responseCode
-                    if (status !in 200..299) {
+                    if (connection.responseCode !in 200..299) {
                         val error = connection.errorStream?.bufferedReader()?.use { it.readText() }
-                        val message = runCatching { org.json.JSONObject(error.orEmpty()).optString("error", "") }.getOrNull()
+                        val message = runCatching {
+                            org.json.JSONObject(error.orEmpty()).optString("error", "")
+                        }.getOrNull()
                         throw IllegalStateException(
-                            if (message.isNullOrBlank()) "The username could not be saved. Try again." else message
+                            if (message.isNullOrBlank()) fallbackError else message
                         )
                     }
                 } finally {
                     connection.disconnect()
                 }
             }
+            return
         }
         client.from("profiles").update(
-            { set("username", normalizedUsername) }
+            { set(field, value) }
         ) {
             filter { eq("id", user.id) }
         }
@@ -244,48 +232,48 @@ class SupabaseAuthRepository private constructor(
         client.auth.signOut()
     }
 
+    private fun isWorkerConfigured(): Boolean =
+        workerUrl.isNotBlank() && workerUrl.startsWith("https://")
+
     /** Reads the saved profile from the Worker, which has service access to profiles. */
     private suspend fun fetchWorkerProfile(): ProfileRecord? {
-        if (workerUrl.isBlank() || !workerUrl.startsWith("https://")) return null
+        if (!isWorkerConfigured()) return null
         val token = client.auth.currentAccessTokenOrNull() ?: return null
-        return withContext(Dispatchers.IO) { runCatching {
-            val connection = java.net.URL("$workerUrl/v1/profile").openConnection() as java.net.HttpURLConnection
-            try {
-                connection.requestMethod = "GET"
-                connection.setRequestProperty("Authorization", "Bearer $token")
-                if (connection.responseCode !in 200..299) return@runCatching null
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                val json = org.json.JSONObject(body)
-                Log.d("MusamerAuth", "Worker profile: $body")
-                ProfileRecord(
-                    id = json.optString("id"),
-                    displayName = json.optString("display_name"),
-                    username = json.optString("username").takeIf { it.isNotBlank() }
-                )
-            } finally {
-                connection.disconnect()
-            }
-        }.onFailure { Log.e("MusamerAuth", "Worker profile read failed", it) }.getOrNull()
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val connection = java.net.URL("$workerUrl/v1/profile")
+                    .openConnection() as java.net.HttpURLConnection
+                try {
+                    connection.requestMethod = "GET"
+                    connection.setRequestProperty("Authorization", "Bearer $token")
+                    if (connection.responseCode !in 200..299) return@runCatching null
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    val json = org.json.JSONObject(body)
+                    Log.d(AUTH_LOG_TAG, "Worker profile: $body")
+                    ProfileRecord(
+                        id = json.optString("id"),
+                        displayName = json.optString("display_name"),
+                        username = json.optString("username").takeIf { it.isNotBlank() }
+                    )
+                } finally {
+                    connection.disconnect()
+                }
+            }.onFailure { Log.e(AUTH_LOG_TAG, "Worker profile read failed", it) }.getOrNull()
         }
     }
 
     private suspend fun io.github.jan.supabase.auth.user.UserInfo.toProfile(): UserProfile {
-        val metadataName = userMetadata
-            ?.get("display_name")
-            ?.jsonPrimitive
-            ?.contentOrNull
-            ?.takeIf(String::isNotBlank)
         val savedProfile = fetchWorkerProfile() ?: runCatching {
             client.from("profiles").select {
                 filter { eq("id", id) }
             }.decodeList<ProfileRecord>().firstOrNull()
-        }.onFailure { Log.e("MusamerAuth", "Profile read failed for $id", it) }.getOrNull()
+        }.onFailure { Log.e(AUTH_LOG_TAG, "Profile read failed for $id", it) }.getOrNull()
         return UserProfile(
             id = id,
             email = email.orEmpty(),
             displayName = savedProfile?.displayName
-                ?: metadataName
-                ?: email?.substringBefore('@').orEmpty().ifBlank { "Reader" },
+                ?: metadataDisplayName()
+                ?: fallbackDisplayName(),
             avatarPath = savedProfile?.avatarPath,
             username = savedProfile?.username.orEmpty()
         )
@@ -298,21 +286,26 @@ class SupabaseAuthRepository private constructor(
             filter { eq("id", id) }
         }.decodeList<ProfileRecord>().firstOrNull()
         if (existing == null) {
-            val metadataName = userMetadata
-                ?.get("display_name")
-                ?.jsonPrimitive
-                ?.contentOrNull
-                ?.takeIf(String::isNotBlank)
-            val fallbackName = email?.substringBefore('@').orEmpty().ifBlank { "Reader" }
             client.from("profiles").insert(
                 ProfileRecord(
                     id = id,
-                    displayName = (requestedName ?: metadataName ?: fallbackName).take(80),
+                    displayName = (requestedName ?: metadataDisplayName() ?: fallbackDisplayName())
+                        .take(80),
                     username = defaultUsername(id)
                 )
             )
         }
     }
+
+    private fun io.github.jan.supabase.auth.user.UserInfo.metadataDisplayName(): String? =
+        userMetadata
+            ?.get("display_name")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.takeIf(String::isNotBlank)
+
+    private fun io.github.jan.supabase.auth.user.UserInfo.fallbackDisplayName(): String =
+        email?.substringBefore('@').orEmpty().ifBlank { "Reader" }
 
     companion object {
         /** The deep link that every email link opens. It serves reset and sign-up. */
