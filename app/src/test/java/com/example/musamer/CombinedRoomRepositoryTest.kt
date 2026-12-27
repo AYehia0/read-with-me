@@ -1,11 +1,14 @@
 package com.example.musamer
 
 import com.example.musamer.data.remote.CombinedRoomRepository
+import com.example.musamer.domain.model.BookReadingProgress
 import com.example.musamer.domain.model.BookWithProgress
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
+import com.example.musamer.domain.model.ReadingSession
 import com.example.musamer.domain.model.RoomCodeJoinResult
 import com.example.musamer.domain.repository.CloudLibraryProvider
+import com.example.musamer.domain.repository.ReadingProgressRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
@@ -54,6 +57,27 @@ class CombinedRoomRepositoryTest {
         assertEquals(1, cloud.refreshCalls)
     }
 
+    @Test
+    fun signedInLibraryMergesLocalReadingProgress() = runBlocking {
+        val cloudBook = book("cloud:1", "Shared book")
+        val progress = BookReadingProgress(
+            bookId = "cloud:1",
+            currentPage = 4,
+            zoom = 100,
+            pageCount = 10
+        )
+        val repository = CombinedRoomRepository(
+            local = FakeLibrary(emptyList(), emptyList()),
+            cloud = FakeLibrary(emptyList(), listOf(cloudBook)),
+            readingProgress = FakeReadingProgress(listOf(progress))
+        )
+
+        val result = repository.observeAllBooksWithProgress().first().single()
+        assertEquals(4, result.currentPage)
+        assertEquals(10, result.pageCount)
+        assertEquals(50, result.progressPercent)
+    }
+
     private fun book(id: String, title: String) = BookWithProgress(
         bookId = id,
         bookTitle = title,
@@ -87,5 +111,17 @@ class CombinedRoomRepositoryTest {
         ): ReadingBook = error("Unused in test")
         override suspend fun removeBook(bookId: String) = Unit
         override fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>> = flowOf(books)
+    }
+
+    private class FakeReadingProgress(
+        private val progress: List<BookReadingProgress>
+    ) : ReadingProgressRepository {
+        override suspend fun getReadingSession(): ReadingSession? = null
+        override suspend fun saveReadingSession(session: ReadingSession) = Unit
+        override suspend fun getBookReadingProgress(bookId: String): BookReadingProgress? =
+            progress.firstOrNull { it.bookId == bookId }
+        override suspend fun saveBookReadingProgress(progress: BookReadingProgress) = Unit
+        override fun observeAllBookReadingProgress(): Flow<List<BookReadingProgress>> =
+            flowOf(progress)
     }
 }

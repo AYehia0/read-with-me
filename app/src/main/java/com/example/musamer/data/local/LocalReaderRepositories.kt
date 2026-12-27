@@ -43,6 +43,10 @@ class LocalReadingProgressRepository(
     override suspend fun getBookReadingProgress(bookId: String): BookReadingProgressModel? =
         readerDao.getBookReadingProgress(bookId)?.toDomain()
 
+    override fun observeAllBookReadingProgress(): Flow<List<BookReadingProgressModel>> =
+        readerDao.observeAllBookReadingProgress()
+            .map { list -> list.map(BookReadingProgressEntity::toDomain) }
+
     override suspend fun saveBookReadingProgress(progress: BookReadingProgressModel) {
         readerDao.saveBookReadingProgress(progress.toEntity())
     }

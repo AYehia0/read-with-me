@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -89,6 +90,7 @@ internal fun RoomDetailScreen(
     var showDeleteRoomDialog by remember(room.id) { mutableStateOf(false) }
     var roomNameDraft by remember(room.id) { mutableStateOf(room.name) }
     var bookToRemove by remember { mutableStateOf<ReadingBook?>(null) }
+    var isUploading by remember(room.id) { mutableStateOf(false) }
     suspend fun refreshRoomAccess() {
         if (!room.isShared) return
         roomMembers = repository.listRoomMembers(room.id)
@@ -127,9 +129,17 @@ internal fun RoomDetailScreen(
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
             }
-            runRoomAction("The PDF could not be added.") {
-                val title = withContext(Dispatchers.IO) { documentDisplayName(context, uri) }
-                repository.addBook(room.id, title, uri.toString())
+            isUploading = true
+            scope.launch {
+                try {
+                    val title = withContext(Dispatchers.IO) { documentDisplayName(context, uri) }
+                    repository.addBook(room.id, title, uri.toString())
+                } catch (error: Exception) {
+                    if (error is CancellationException) throw error
+                    showRoomError(context, error.message ?: "The PDF could not be added.")
+                } finally {
+                    isUploading = false
+                }
             }
         }
     }
@@ -177,11 +187,11 @@ internal fun RoomDetailScreen(
         floatingActionButton = {
             if ((!room.isShared || room.canAddBooks) && books.size < RoomRepository.MAX_BOOKS_PER_ROOM) {
                 ExtendedFloatingActionButton(
-                    onClick = { picker.launch(arrayOf("application/pdf")) },
+                    onClick = { if (!isUploading) picker.launch(arrayOf("application/pdf")) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    icon = { Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = { Text("Add PDF") }
+                    icon = { if (isUploading) CircularProgressIndicator(Modifier.size(24.dp)) else Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
+                    text = { if (isUploading) Text("Uploading PDF...") else Text("Add PDF") }
                 )
             }
         }

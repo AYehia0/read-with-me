@@ -79,8 +79,8 @@ fun PdfReaderScreen(
             CloudLibraryProviderFactory.create(context, cloudWorkerUrl, cloudAuthRepository)
         }
     }
-    val roomRepository = remember(repositories.rooms, cloudProvider) {
-        CombinedRoomRepository(repositories.rooms, cloudProvider)
+    val roomRepository = remember(repositories.rooms, cloudProvider, repositories.readingProgress) {
+        CombinedRoomRepository(repositories.rooms, cloudProvider, repositories.readingProgress)
     }
     val readingProgressRepository = repositories.readingProgress
     val sharedAnnotationRepository = cloudProvider?.sharedAnnotations
@@ -96,10 +96,12 @@ fun PdfReaderScreen(
     var sessionLoaded by remember { mutableStateOf(false) }
     // Start at Home on each app launch; the saved session is opened only on request.
     var showHome by remember { mutableStateOf(true) }
+    var selectedRoomId by remember { mutableStateOf<String?>(null) }
     var lastOpenedBookId by remember { mutableStateOf<String?>(null) }
     var activeBookId by remember { mutableStateOf<String?>(null) }
     var activeBookTitle by remember { mutableStateOf("") }
     var activeBookCanComment by remember { mutableStateOf(true) }
+    var isOpeningBook by remember { mutableStateOf(false) }
     var commentDraft by remember { mutableStateOf("") }
     var commentAnchorText by remember { mutableStateOf<String?>(null) }
     var editingCommentId by remember { mutableStateOf<Long?>(null) }
@@ -203,12 +205,7 @@ fun PdfReaderScreen(
         sessionLoaded
     ) {
         val bookId = activeBookId
-        if (
-            sessionLoaded &&
-            bookId != null &&
-            !bookId.startsWith(CombinedRoomRepository.SHARED_ID_PREFIX)
-        ) {
-            // This local progress table references local room_books; cloud books are not stored there.
+        if (sessionLoaded && bookId != null) {
             readingProgressRepository.saveBookReadingProgress(
                 BookReadingProgress(
                     bookId = bookId,
@@ -351,22 +348,32 @@ fun PdfReaderScreen(
                     } else {
                         null
                     },
+                    selectedRoomId = selectedRoomId,
+                    onSelectedRoomIdChange = { selectedRoomId = it },
                     onOpenBook = { book ->
-                        runReaderAction("The PDF could not be opened.") {
-                            val resolvedUri = roomRepository.resolveDocumentUri(book.documentUri)
-                            val progress = readingProgressRepository.getBookReadingProgress(book.id)
-                            activeBookId = book.id
-                            activeBookTitle = book.title
-                            activeBookCanComment = book.canComment
-                            lastOpenedBookId = book.id
-                            documentUri = resolvedUri
-                            pageNumber = progress?.currentPage ?: 0
-                            requestedPage = progress?.currentPage ?: 0
-                            pageRequestId += 1
-                            zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
-                            drawingMode = false
-                            controlsVisible = true
-                            showHome = false
+                        isOpeningBook = true
+                        scope.launch {
+                            try {
+                                val resolvedUri = roomRepository.resolveDocumentUri(book.documentUri)
+                                val progress = readingProgressRepository.getBookReadingProgress(book.id)
+                                activeBookId = book.id
+                                activeBookTitle = book.title
+                                activeBookCanComment = book.canComment
+                                lastOpenedBookId = book.id
+                                documentUri = resolvedUri
+                                pageNumber = progress?.currentPage ?: 0
+                                requestedPage = progress?.currentPage ?: 0
+                                pageRequestId += 1
+                                zoom = progress?.zoom?.coerceIn(50, 250) ?: 100
+                                drawingMode = false
+                                controlsVisible = true
+                                showHome = false
+                            } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                Toast.makeText(context, error.message ?: "The PDF could not be opened.", Toast.LENGTH_LONG).show()
+                            } finally {
+                                isOpeningBook = false
+                            }
                         }
                     }
                 )
@@ -510,6 +517,16 @@ fun PdfReaderScreen(
                             }
                         )
                     }
+                }
+            }
+            if (isOpeningBook) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.6f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator()
                 }
             }
         }

@@ -460,16 +460,26 @@ internal fun PdfDocument(
         }
     }
 
-    LaunchedEffect(requestedPage, pageRequestId, pageCount) {
+    var initialPageApplied by remember(uri) { mutableStateOf(false) }
+
+    LaunchedEffect(uri, requestedPage, pageRequestId, pageCount) {
         if (pageCount > 0) {
-            listState.animateScrollToItem(requestedPage.coerceIn(0, pageCount - 1))
+            val target = requestedPage.coerceIn(0, pageCount - 1)
+            if (!initialPageApplied) {
+                listState.scrollToItem(target)
+                initialPageApplied = true
+            } else {
+                listState.animateScrollToItem(target)
+            }
         }
     }
 
-    LaunchedEffect(listState) {
-        snapshotFlow { listState.firstVisibleItemIndex }
-            .distinctUntilChanged()
-            .collect { onPageChanged(it.coerceAtLeast(0)) }
+    LaunchedEffect(uri, listState, pageCount, initialPageApplied) {
+        if (pageCount > 0 && initialPageApplied) {
+            snapshotFlow { listState.firstVisibleItemIndex }
+                .distinctUntilChanged()
+                .collect { onPageChanged(it.coerceAtLeast(0)) }
+        }
     }
 
     when {

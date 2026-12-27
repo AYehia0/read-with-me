@@ -115,6 +115,9 @@ interface ReaderDao {
     @Query("SELECT * FROM book_reading_progress WHERE book_id = :bookId LIMIT 1")
     suspend fun getBookReadingProgress(bookId: String): BookReadingProgressEntity?
 
+    @Query("SELECT * FROM book_reading_progress")
+    fun observeAllBookReadingProgress(): Flow<List<BookReadingProgressEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveBookReadingProgress(progress: BookReadingProgressEntity)
 

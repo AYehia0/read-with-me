@@ -1,6 +1,7 @@
 package com.example.musamer.ui.reader
 
 import android.graphics.Bitmap
+import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
+import com.example.musamer.data.remote.CombinedRoomRepository
+import java.io.File
 
 /**
  * Loads and displays the first page of a PDF as a cover thumbnail.
@@ -37,11 +40,19 @@ fun BookCoverImage(
     // Seed from cache synchronously so there's no flicker on recomposition.
     // On first load, PdfCoverCache.load() renders page 0 on IO and updates state.
     LaunchedEffect(documentUri) {
-        if (documentUri.startsWith("shared://")) return@LaunchedEffect
         if (bitmap != null) return@LaunchedEffect
-        bitmap = PdfCoverCache.getCached(documentUri)
+        val resolvedUri = if (documentUri.startsWith(CombinedRoomRepository.SHARED_DOCUMENT_PREFIX)) {
+            val bookId = documentUri.removePrefix(CombinedRoomRepository.SHARED_DOCUMENT_PREFIX)
+                .removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)
+            val cachedFile = File(context.cacheDir, "shared-pdfs/$bookId.pdf")
+            if (!cachedFile.isFile || cachedFile.length() <= 0L) return@LaunchedEffect
+            Uri.fromFile(cachedFile).toString()
+        } else {
+            documentUri
+        }
+        bitmap = PdfCoverCache.getCached(resolvedUri)
         if (bitmap == null) {
-            bitmap = PdfCoverCache.load(context, documentUri)
+            bitmap = PdfCoverCache.load(context, resolvedUri)
         }
     }
 

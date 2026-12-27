@@ -16,7 +16,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         BookReadingProgressEntity::class,
         FreehandStrokeEntity::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = true
 )
 abstract class ReaderDatabase : RoomDatabase() {
@@ -42,7 +42,8 @@ abstract class ReaderDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
-                    MIGRATION_10_11
+                    MIGRATION_10_11,
+                    MIGRATION_11_12
                 ).build().also { instance = it }
             }
 
@@ -200,6 +201,27 @@ abstract class ReaderDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX `index_freehand_strokes_book_id_page_number` " +
                         "ON `freehand_strokes` (`book_id`, `page_number`)"
+                )
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE `book_reading_progress_new` (" +
+                        "`book_id` TEXT NOT NULL, `current_page` INTEGER NOT NULL, " +
+                        "`zoom` INTEGER NOT NULL, `page_count` INTEGER NOT NULL DEFAULT 0, " +
+                        "`updated_at` INTEGER NOT NULL, PRIMARY KEY(`book_id`))"
+                )
+                db.execSQL(
+                    "INSERT INTO `book_reading_progress_new` " +
+                        "(`book_id`, `current_page`, `zoom`, `page_count`, `updated_at`) " +
+                        "SELECT `book_id`, `current_page`, `zoom`, `page_count`, `updated_at` " +
+                        "FROM `book_reading_progress`"
+                )
+                db.execSQL("DROP TABLE `book_reading_progress`")
+                db.execSQL(
+                    "ALTER TABLE `book_reading_progress_new` RENAME TO `book_reading_progress`"
                 )
             }
         }

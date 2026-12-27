@@ -65,7 +65,9 @@ fun HomeScreen(
     onChangePassword: (suspend (String) -> Unit)? = null,
     onSignOut: (() -> Unit)? = null,
     onDeleteAccount: (suspend () -> Unit)? = null,
-    onOpenBook: (ReadingBook) -> Unit
+    onOpenBook: (ReadingBook) -> Unit,
+    selectedRoomId: String? = null,
+    onSelectedRoomIdChange: (String?) -> Unit = {}
 ) {
     val context = LocalContext.current
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -95,7 +97,6 @@ fun HomeScreen(
     var showJoinDialog by remember { mutableStateOf(false) }
     var roomCode by remember { mutableStateOf("") }
     var joinError by remember { mutableStateOf<String?>(null) }
-    var selectedRoomId by remember { mutableStateOf<String?>(null) }
     var showProfileDialog by remember { mutableStateOf(false) }
     var pendingRoomInvitations by remember { mutableStateOf(PendingRoomInvitations()) }
     var profileName by remember(profile?.displayName) { mutableStateOf(profile?.displayName.orEmpty()) }
@@ -136,7 +137,7 @@ fun HomeScreen(
     }
 
     // Back from room detail goes to rooms list, not outside the app
-    BackHandler(enabled = selectedRoomId != null) { selectedRoomId = null }
+    BackHandler(enabled = selectedRoomId != null) { onSelectedRoomIdChange(null) }
 
     val atRoomLimit = sharedRoomsEnabled && !guestMode &&
         rooms.count { it.isCreator } >= RoomRepository.MAX_ROOMS_PER_ACCOUNT
@@ -160,7 +161,7 @@ fun HomeScreen(
             repository = repository,
             lastOpenedBookId = lastOpenedBookId,
             lastOpenedDocumentUri = lastOpenedDocumentUri,
-            onBack = { selectedRoomId = null },
+            onBack = { onSelectedRoomIdChange(null) },
             onOpenBook = onOpenBook
         )
         return
@@ -223,7 +224,7 @@ fun HomeScreen(
             HomeTab.ROOMS -> RoomsTabContent(
                 rooms = rooms,
                 innerPadding = innerPadding,
-                onRoomClick = { selectedRoomId = it },
+                onRoomClick = { onSelectedRoomIdChange(it) },
                 onCreateRoom = openCreateRoom,
                 pendingInvitations = pendingRoomInvitations,
                 onRespondToInvitation = { invitationId, accept ->
@@ -311,7 +312,7 @@ fun HomeScreen(
                     scope.launch {
                         try {
                             val room = repository.createRoom(name)
-                            selectedRoomId = room.id
+                            onSelectedRoomIdChange(room.id)
                             showCreateDialog = false
                         } catch (error: Exception) {
                             if (error is CancellationException) throw error
@@ -346,7 +347,7 @@ fun HomeScreen(
                         }
                         when (val result = repository.joinRoomByCode(code)) {
                             is RoomCodeJoinResult.Joined -> {
-                                selectedRoomId = result.room.id
+                                                                 onSelectedRoomIdChange(result.room.id)
                                 showJoinDialog = false
                             }
                             is RoomCodeJoinResult.ApprovalRequested -> {

@@ -69,18 +69,8 @@ data class RoomBookEntity(
     @ColumnInfo(name = "added_at") val addedAt: Long = System.currentTimeMillis()
 )
 
-/** Per-book reading position for this local device. */
-@Entity(
-    tableName = "book_reading_progress",
-    foreignKeys = [
-        ForeignKey(
-            entity = RoomBookEntity::class,
-            parentColumns = ["id"],
-            childColumns = ["book_id"],
-            onDelete = ForeignKey.CASCADE
-        )
-    ]
-)
+/** Per-book reading position for this local device, including cloud books. */
+@Entity(tableName = "book_reading_progress")
 data class BookReadingProgressEntity(
     @PrimaryKey @ColumnInfo(name = "book_id") val bookId: String,
     @ColumnInfo(name = "current_page") val currentPage: Int,

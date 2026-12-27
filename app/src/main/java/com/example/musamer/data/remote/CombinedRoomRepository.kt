@@ -1,5 +1,6 @@
 package com.example.musamer.data.remote
 
+import com.example.musamer.domain.model.BookReadingProgress
 import com.example.musamer.domain.model.BookWithProgress
 import com.example.musamer.domain.model.ReadingBook
 import com.example.musamer.domain.model.ReadingRoom
@@ -8,8 +9,10 @@ import com.example.musamer.domain.model.PendingRoomInvitations
 import com.example.musamer.domain.model.RoomMember
 import com.example.musamer.domain.model.RoomPermissions
 import com.example.musamer.domain.repository.CloudLibraryProvider
+import com.example.musamer.domain.repository.ReadingProgressRepository
 import com.example.musamer.domain.repository.RoomRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 /**
  * Shows device-only data in local mode and cloud data while the cloud provider is active.
@@ -17,7 +20,8 @@ import kotlinx.coroutines.flow.Flow
  */
 class CombinedRoomRepository(
     private val local: RoomRepository,
-    private val cloud: CloudLibraryProvider?
+    private val cloud: CloudLibraryProvider?,
+    private val readingProgress: ReadingProgressRepository? = null
 ) : RoomRepository {
     override suspend fun refresh() {
         if (cloud == null) local.refresh() else cloud.refresh()
@@ -106,7 +110,27 @@ class CombinedRoomRepository(
         }
 
     override fun observeAllBooksWithProgress(): Flow<List<BookWithProgress>> =
-        cloud?.observeAllBooksWithProgress() ?: local.observeAllBooksWithProgress()
+        when {
+            cloud == null -> local.observeAllBooksWithProgress()
+            readingProgress == null -> cloud.observeAllBooksWithProgress()
+            else -> combine(
+                cloud.observeAllBooksWithProgress(),
+                readingProgress.observeAllBookReadingProgress()
+            ) { books, progressList ->
+                val progressByBook = progressList.associateBy(BookReadingProgress::bookId)
+                books.map { book ->
+                    val progress = progressByBook[book.bookId]
+                    if (progress == null) {
+                        book
+                    } else {
+                        book.copy(
+                            currentPage = progress.currentPage,
+                            pageCount = progress.pageCount.takeIf { it > 0 }
+                        )
+                    }
+                }
+            }
+        }
 
     private fun repoForId(id: String): RoomRepository =
         if (id.startsWith(SHARED_ID_PREFIX)) requireCloud() else local
