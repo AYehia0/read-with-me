@@ -142,6 +142,7 @@ export interface CloudMetadataProvider {
   getProfile(userId: string): Promise<UserProfileListing | null>;
   getProfiles(userIds: string[]): Promise<UserProfileListing[]>;
   updateUsername(userId: string, username: string): Promise<void>;
+  updateDisplayName(userId: string, displayName: string): Promise<void>;
   createRoomInvitation(
     roomId: string,
     inviterId: string,
@@ -347,6 +348,18 @@ export class SupabaseMetadataProvider implements CloudMetadataProvider {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
         body: JSON.stringify({ username }),
+      },
+    );
+    if (rows.length === 0) throw new ApiError(404, "Profile not found.");
+  }
+
+  async updateDisplayName(userId: string, displayName: string): Promise<void> {
+    const rows = await this.request<{ id: string }[]>(
+      `profiles?id=eq.${userId}`,
+      {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({ display_name: displayName }),
       },
     );
     if (rows.length === 0) throw new ApiError(404, "Profile not found.");

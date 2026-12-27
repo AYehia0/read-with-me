@@ -242,7 +242,7 @@ fun PdfReaderScreen(
     val canUndoInk = freehandHistory.any { it.undoneAt == null && it.canEdit }
     val canRedoInk = freehandHistory.any { it.undoneAt != null && it.canEdit }
 
-    LaunchedEffect(sharedAnnotationRepository, sharedBookId, pageNumber, showHome, documentUri) {
+    LaunchedEffect(sharedAnnotationRepository, sharedBookId, pageNumber, showHome, documentUri, profile?.username, profile?.displayName) {
         if (
             sharedAnnotationRepository != null &&
             sharedBookId != null &&

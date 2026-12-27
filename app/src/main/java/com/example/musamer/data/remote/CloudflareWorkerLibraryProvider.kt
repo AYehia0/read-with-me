@@ -60,16 +60,25 @@ class CloudflareWorkerLibraryProvider(
 
     override fun observeRooms(): Flow<List<ReadingRoom>> = rooms.asStateFlow()
 
+    /** Loads the room list only. PDF lists load when a screen needs them. */
     override suspend fun refresh() {
         val currentRooms = fetchRooms()
         rooms.value = currentRooms
+        dropBooksOfMissingRooms(currentRooms)
+    }
+
+    override suspend fun refreshRoomBooks(roomId: String) {
+        booksByRoom.getOrPut(roomId) { MutableStateFlow(emptyList()) }.value =
+            fetchRoomBooks(roomId)
+    }
+
+    override suspend fun refreshLibrary() {
+        allBooks.value = fetchAllBooks()
+    }
+
+    private fun dropBooksOfMissingRooms(currentRooms: List<ReadingRoom>) {
         val currentRoomIds = currentRooms.mapTo(mutableSetOf(), ReadingRoom::id)
         booksByRoom.keys.toList().filterNot(currentRoomIds::contains).forEach(booksByRoom::remove)
-        currentRooms.forEach { room ->
-            booksByRoom.getOrPut(room.id) { MutableStateFlow(emptyList()) }.value =
-                fetchRoomBooks(room.id)
-        }
-        allBooks.value = fetchAllBooks()
     }
 
     override suspend fun createRoom(name: String): ReadingRoom {
@@ -480,7 +489,7 @@ class CloudflareWorkerLibraryProvider(
         path: String,
         body: JSONObject? = null
     ): Any = withContext(Dispatchers.IO) {
-        parseJsonResponse(method, path, body)
+        retryReadOnce(method) { parseJsonResponse(method, path, body) }
     }
 
     private suspend fun requestObject(
@@ -488,8 +497,10 @@ class CloudflareWorkerLibraryProvider(
         path: String,
         body: JSONObject? = null
     ): JSONObject = withContext(Dispatchers.IO) {
-        parseJsonResponse(method, path, body) as? JSONObject
-            ?: throw IOException("Cloud server returned an invalid response.")
+        retryReadOnce(method) {
+            parseJsonResponse(method, path, body) as? JSONObject
+                ?: throw IOException("Cloud server returned an invalid response.")
+        }
     }
 
     private suspend fun requestArray(
@@ -497,9 +508,23 @@ class CloudflareWorkerLibraryProvider(
         path: String,
         body: JSONObject? = null
     ): JSONArray = withContext(Dispatchers.IO) {
-        parseJsonResponse(method, path, body) as? JSONArray
-            ?: throw IOException("Cloud server returned an invalid response.")
+        retryReadOnce(method) {
+            parseJsonResponse(method, path, body) as? JSONArray
+                ?: throw IOException("Cloud server returned an invalid response.")
+        }
     }
+
+    /**
+     * Runs a read again once when the network drops a reused connection.
+     * Android reports that as a socket error, and the retry usually works.
+     */
+    private suspend fun <T> retryReadOnce(method: String, block: suspend () -> T): T =
+        try {
+            block()
+        } catch (error: IOException) {
+            if (method != "GET") throw error
+            block()
+        }
 
     private suspend fun parseJsonResponse(
         method: String,
@@ -508,17 +533,13 @@ class CloudflareWorkerLibraryProvider(
     ): Any {
         val token = accessToken() ?: error("Your sign-in session expired. Sign in again.")
         val connection = openConnection(path, method, token)
-        try {
-            if (body != null) {
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
-            }
-            val text = readTextResponse(connection)
-            return if (text.isBlank()) JSONObject() else JSONTokener(text).nextValue()
-        } finally {
-            connection.disconnect()
+        if (body != null) {
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            connection.outputStream.bufferedWriter(Charsets.UTF_8).use { it.write(body.toString()) }
         }
+        val text = readTextResponse(connection)
+        return if (text.isBlank()) JSONObject() else JSONTokener(text).nextValue()
     }
 
     private fun openConnection(path: String, method: String, token: String): HttpURLConnection =
@@ -532,14 +553,18 @@ class CloudflareWorkerLibraryProvider(
     private fun readJsonResponse(connection: HttpURLConnection): JSONObject =
         JSONObject(readTextResponse(connection))
 
-    private fun readTextResponse(connection: HttpURLConnection): String {
+    /**
+     * Reads the reply and leaves a good connection in the pool, so the next call
+     * reuses it and skips a new secure handshake. A failed reply closes it.
+     */
+    private fun readTextResponse(connection: HttpURLConnection): String =
         try {
             checkResponse(connection)
-            return connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-        } finally {
+            connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+        } catch (error: Exception) {
             connection.disconnect()
+            throw error
         }
-    }
 
     private fun checkResponse(connection: HttpURLConnection) {
         val status = connection.responseCode

@@ -67,6 +67,8 @@ import com.example.musamer.ui.components.AppTopBar
 import com.example.musamer.ui.reader.BookCoverImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -103,10 +105,16 @@ internal fun RoomDetailScreen(
     }
     LaunchedEffect(repository, room.id, room.isShared) {
         try {
-            refreshRoomAccess()
+            // Load the PDF list and the member list of this room at the same time.
+            coroutineScope {
+                val books = async { repository.refreshRoomBooks(room.id) }
+                val access = async { refreshRoomAccess() }
+                books.await()
+                access.await()
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
-            showRoomError(context, error.message ?: "Room members could not be loaded.")
+            showRoomError(context, error.message ?: "Room details could not be loaded.")
         }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

@@ -95,13 +95,11 @@ internal fun ReaderTopBar(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                if (canEdit) {
-                    IconButton(
-                        onClick = onAddComment,
-                        modifier = Modifier.semantics { contentDescription = "Add page comment" }
-                    ) {
-                        Icon(painterResource(R.drawable.ic_comment), contentDescription = null)
-                    }
+                IconButton(
+                    onClick = onAddComment,
+                    modifier = Modifier.semantics { contentDescription = "Open page comments" }
+                ) {
+                    Icon(painterResource(R.drawable.ic_comment), contentDescription = null)
                 }
                 IconButton(
                     onClick = onToggleAnnotations,

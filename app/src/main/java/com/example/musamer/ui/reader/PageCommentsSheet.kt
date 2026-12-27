@@ -197,7 +197,7 @@ internal fun PageCommentsSheet(
                 }
             } else {
                 Text(
-                    text = "Only room owners can post shared comments.",
+                    text = "You can view comments here. Adding comments requires edit permission.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

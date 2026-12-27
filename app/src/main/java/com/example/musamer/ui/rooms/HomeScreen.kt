@@ -45,6 +45,8 @@ import com.example.musamer.domain.repository.RoomRepository
 import com.example.musamer.ui.components.AppTopBar
 import com.example.musamer.ui.theme.ThemeToggleButton
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 
 private enum class HomeTab(val label: String, val pageTitle: String, val iconRes: Int) {
@@ -112,10 +114,23 @@ fun HomeScreen(
     var deleteAccountBusy by remember { mutableStateOf(false) }
     var deleteAccountError by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(repository, selectedTab, selectedRoomId) {
+    LaunchedEffect(repository, selectedTab) {
         try {
-            repository.refresh()
-            pendingRoomInvitations = repository.listPendingRoomInvitations()
+            // Start the room refresh and the invitation list together, not one after the other.
+            // An invitation error must not hide the room list.
+            coroutineScope {
+                val invitations = async {
+                    try {
+                        repository.listPendingRoomInvitations()
+                    } catch (error: CancellationException) {
+                        throw error
+                    } catch (error: Exception) {
+                        null
+                    }
+                }
+                repository.refresh()
+                invitations.await()?.let { pendingRoomInvitations = it }
+            }
         } catch (error: Exception) {
             if (error is CancellationException) throw error
             if (BuildConfig.DEBUG) {
@@ -503,6 +518,8 @@ fun HomeScreen(
                                 onUpdateDisplayName?.invoke(profileName.trim())
                                 showProfileDialog = false
                             } catch (error: Exception) {
+                                if (error is CancellationException) throw error
+                                android.util.Log.e("HomeScreen", "Profile update failed", error)
                                 profileError = profileUpdateError(error)
                             }
                         }

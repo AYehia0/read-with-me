@@ -29,6 +29,10 @@ interface RoomRepository {
     suspend fun renameRoom(roomId: String, newName: String)
     suspend fun deleteRoom(roomId: String)
     fun observeBooks(roomId: String): Flow<List<ReadingBook>>
+    /** Reloads the PDF list of one room only. */
+    suspend fun refreshRoomBooks(roomId: String) = Unit
+    /** Reloads the "My library" list of all books. */
+    suspend fun refreshLibrary() = Unit
     suspend fun addBook(roomId: String, title: String, documentUri: String): ReadingBook
     suspend fun removeBook(bookId: String)
     suspend fun inviteRoomUser(

@@ -34,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +58,8 @@ import com.example.musamer.domain.repository.RoomRepository
 import com.example.musamer.ui.components.EmptyStateCard
 import com.example.musamer.ui.components.SectionHeader
 import com.example.musamer.ui.reader.BookCoverImage
+import android.widget.Toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -71,7 +75,21 @@ fun LibraryScreen(
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    LaunchedEffect(repository) {
+        try {
+            // Load this list only when the tab opens.
+            repository.refreshLibrary()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            Toast.makeText(
+                context,
+                error.message ?: "Your books could not be loaded.",
+                Toast.LENGTH_LONG
+            ).show()
+        }
+    }
     val query = searchQuery.trim()
     val matchingBooks = allBooks.filter { book ->
         book.bookTitle.contains(query, ignoreCase = true) ||

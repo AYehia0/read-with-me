@@ -73,11 +73,22 @@ export default {
         }
         if (request.method === "PATCH") {
           const body = await readJsonObject(request);
-          const username = typeof body.username === "string" ? body.username.trim().toLowerCase() : "";
-          if (!/^[a-z0-9_]{3,24}$/.test(username)) {
-            throw new ApiError(400, "Username must be 3–24 characters using letters, numbers, or underscores.");
+          const usernameRaw = body["username"];
+          const displayNameRaw = body["display_name"];
+          if (typeof usernameRaw === "string") {
+            const username = usernameRaw.trim().toLowerCase();
+            if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+              throw new ApiError(400, "Username must be 3–24 characters using letters, numbers, or underscores.");
+            }
+            await metadata.updateUsername(user.id, username);
           }
-          await metadata.updateUsername(user.id, username);
+          if (typeof displayNameRaw === "string") {
+            const displayName = displayNameRaw.trim();
+            if (!displayName || displayName.length > 80) {
+              throw new ApiError(400, "Display name must be between 1 and 80 characters.");
+            }
+            await metadata.updateDisplayName(user.id, displayName);
+          }
           const profile = await metadata.getProfile(user.id);
           if (!profile) throw new Error("The updated profile could not be loaded.");
           return json(profile);
@@ -444,7 +455,7 @@ async function listPageComments(
       ...comment,
       author_display_name: author?.display_name ?? "Reader",
       author_username: author?.username ?? "",
-      can_edit: permissions.can_annotate,
+      can_edit: comment.created_by === user.id,
     };
   });
 }
@@ -502,7 +513,10 @@ async function updatePageComment(
   const commentId = parseCommentId(commentIdValue);
   const comment = await metadata.getSharedPageComment(commentId);
   if (!comment || comment.deleted_at) throw new ApiError(404, "Comment not found.");
-  await requireBookPermission(metadata, comment.book_id, user.id, "can_annotate");
+  await getBookPermissions(metadata, comment.book_id, user.id);
+  if (comment.created_by !== user.id) {
+    throw new ApiError(403, "You can only edit your own comments.");
+  }
   const body = await readJsonObject(request);
   const content = typeof body.content === "string" ? body.content.trim() : "";
   if (!content || content.length > MAX_COMMENT_LENGTH) {
@@ -522,7 +536,10 @@ async function deletePageComment(
   const commentId = parseCommentId(commentIdValue);
   const comment = await metadata.getSharedPageComment(commentId);
   if (!comment || comment.deleted_at) throw new ApiError(404, "Comment not found.");
-  await requireBookPermission(metadata, comment.book_id, user.id, "can_annotate");
+  await getBookPermissions(metadata, comment.book_id, user.id);
+  if (comment.created_by !== user.id) {
+    throw new ApiError(403, "You can only delete your own comments.");
+  }
   if (!(await metadata.deleteSharedPageComment(commentId))) {
     throw new ApiError(404, "Comment not found.");
   }

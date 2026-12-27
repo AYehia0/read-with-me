@@ -55,6 +55,18 @@ class CombinedRoomRepository(
             local.observeBooks(roomId)
         }
 
+    override suspend fun refreshRoomBooks(roomId: String) {
+        if (roomId.isSharedId()) {
+            requireNotNull(cloud) { "Shared rooms are unavailable." }.refreshRoomBooks(roomId)
+        } else {
+            local.refreshRoomBooks(roomId)
+        }
+    }
+
+    override suspend fun refreshLibrary() {
+        if (cloud == null) local.refreshLibrary() else cloud.refreshLibrary()
+    }
+
     override suspend fun addBook(roomId: String, title: String, documentUri: String): ReadingBook =
         if (roomId.isSharedId()) {
             requireNotNull(cloud) { "Shared rooms are unavailable." }

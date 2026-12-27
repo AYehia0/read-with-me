@@ -137,7 +137,8 @@ fun AuthGate(
     val repository: AuthRepository? = remember {
         SupabaseAuthRepository.createIfConfigured(
             BuildConfig.SUPABASE_URL,
-            BuildConfig.SUPABASE_PUBLISHABLE_KEY
+            BuildConfig.SUPABASE_PUBLISHABLE_KEY,
+            BuildConfig.CLOUDFLARE_WORKER_URL
         )
     }
     val authState by repository?.state?.collectAsState(initial = AuthState.Loading)
