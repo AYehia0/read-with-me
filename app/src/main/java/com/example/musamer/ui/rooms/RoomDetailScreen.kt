@@ -185,7 +185,7 @@ internal fun RoomDetailScreen(
             )
         },
         floatingActionButton = {
-            if ((!room.isShared || room.canAddBooks) && books.size < RoomRepository.MAX_BOOKS_PER_ROOM) {
+            if ((!room.isShared || room.canAddBooks) && (!room.isShared || books.size < RoomRepository.MAX_BOOKS_PER_ROOM)) {
                 ExtendedFloatingActionButton(
                     onClick = { if (!isUploading) picker.launch(arrayOf("application/pdf")) },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -383,7 +383,7 @@ internal fun RoomDetailScreen(
                 }
             }
 
-            if (books.size >= RoomRepository.MAX_BOOKS_PER_ROOM) {
+            if (room.isShared && books.size >= RoomRepository.MAX_BOOKS_PER_ROOM) {
                 item(key = "book_limit_notice") {
                     Text(
                         text = RoomRepository.roomBookLimitMessage(),

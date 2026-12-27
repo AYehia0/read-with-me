@@ -70,9 +70,8 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
             title = title.trim(),
             documentUri = documentUri
         )
-        check(readerDao.insertRoomBookIfBelowLimit(book, RoomRepository.MAX_BOOKS_PER_ROOM)) {
-            RoomRepository.roomBookLimitMessage()
-        }
+        // Local rooms are stored on the device, so no PDF limit applies.
+        readerDao.insertRoomBook(book)
         return book.toDomain()
     }
 
