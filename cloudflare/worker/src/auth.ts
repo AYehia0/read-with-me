@@ -11,7 +11,7 @@ interface CachedAuthentication {
   result: Promise<AuthenticatedUser | null>;
 }
 
-const AUTH_CACHE_TTL_MS = 30_000;
+const AUTH_CACHE_TTL_MS = 10_000;
 const AUTH_CACHE_MAX_ENTRIES = 500;
 const authCache = new Map<string, CachedAuthentication>();
 
@@ -43,7 +43,11 @@ export class SupabaseAuthenticator implements CloudAuthenticator {
       authCache.delete(oldestKey);
     }
     try {
-      return await result;
+      const user = await result;
+      // Do not keep a rejected/anonymous result around. An expired token that is
+      // later refreshed by the client must not be served from the cache.
+      if (!user && authCache.get(cacheKey)?.result === result) authCache.delete(cacheKey);
+      return user;
     } catch (error) {
       if (authCache.get(cacheKey)?.result === result) authCache.delete(cacheKey);
       throw error;

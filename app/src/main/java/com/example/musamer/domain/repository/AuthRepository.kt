@@ -56,5 +56,8 @@ interface AuthRepository {
 
     suspend fun currentAccessToken(): String? = null
 
+    /** Forces a refresh of the stored session, if one exists. */
+    suspend fun refreshSession() {}
+
     suspend fun signOut()
 }

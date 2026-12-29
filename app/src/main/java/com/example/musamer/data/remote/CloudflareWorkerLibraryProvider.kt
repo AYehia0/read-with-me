@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -43,7 +44,8 @@ internal fun parseCloudTimestamp(value: String): Long =
 class CloudflareWorkerLibraryProvider(
     context: Context,
     workerUrl: String,
-    private val accessToken: suspend () -> String?
+    private val accessToken: suspend () -> String?,
+    private val refreshAccessToken: suspend () -> Unit = {}
 ) : CloudLibraryProvider, SharedRoomAnnotationsRepository {
     private val appContext = context.applicationContext
     private val baseUrl = workerUrl.trim().trimEnd('/')
@@ -139,10 +141,43 @@ class CloudflareWorkerLibraryProvider(
     override suspend fun addBook(
         roomId: String,
         title: String,
-        documentUri: String
+        documentUri: String,
+        onProgress: (Float) -> Unit
     ): ReadingBook = withContext(Dispatchers.IO) {
-        val token = requireToken()
         val stagedPdf = stagePdf(documentUri)
+        try {
+            var token = requireToken()
+            var attempt = 0
+            while (true) {
+                try {
+                    return@withContext uploadStagedBook(roomId, title, stagedPdf, token, onProgress)
+                } catch (error: Throwable) {
+                    if (error is CancellationException) throw error
+                    val isAuthError = error is IOException &&
+                        error.message?.contains("Sign in is required", ignoreCase = true) == true
+                    if (isAuthError && attempt == 0) {
+                        refreshAccessToken()
+                        token = requireToken()
+                        attempt++
+                        continue
+                    }
+                    throw error
+                }
+            }
+            @Suppress("UNREACHABLE_CODE")
+            error("unreachable")
+        } finally {
+            stagedPdf.delete()
+        }
+    }
+
+    private suspend fun uploadStagedBook(
+        roomId: String,
+        title: String,
+        stagedPdf: File,
+        token: String,
+        onProgress: (Float) -> Unit
+    ): ReadingBook {
         val connection = openConnection(
             path = "/v1/rooms/${roomId.remoteId()}/books",
             method = "POST",
@@ -153,18 +188,29 @@ class CloudflareWorkerLibraryProvider(
             connection.setRequestProperty("Content-Type", "application/pdf")
             connection.setRequestProperty("X-Book-Title", encodeHeader(title.trim()))
             connection.setFixedLengthStreamingMode(stagedPdf.length())
+            val totalBytes = stagedPdf.length()
+            var uploadedBytes = 0L
             connection.outputStream.use { output ->
-                stagedPdf.inputStream().use { input -> input.copyTo(output) }
+                stagedPdf.inputStream().use { input ->
+                    val buffer = ByteArray(8192)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        output.write(buffer, 0, read)
+                        uploadedBytes += read
+                        onProgress(
+                            if (totalBytes > 0) uploadedBytes.toFloat() / totalBytes else 1f
+                        )
+                    }
+                }
             }
             val book = toBook(readJsonResponse(connection), roomId)
             booksState(roomId).update { current -> listOf(book) + current.filterNot { it.id == book.id } }
             allBooks.update { current ->
                 listOf(book.toProgress()) + current.filterNot { it.bookId == book.id }
             }
-            book
+            return book
         } finally {
             connection.disconnect()
-            stagedPdf.delete()
         }
     }
 

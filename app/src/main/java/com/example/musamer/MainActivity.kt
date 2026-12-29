@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.example.musamer.data.remote.AppKeepAliveService
 import com.example.musamer.ui.auth.AuthGate
 import com.example.musamer.ui.theme.MusamerTheme
 
@@ -48,6 +49,33 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // App is in the foreground: stop the keep-alive service if it is running.
+        AppKeepAliveService.stop(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // App went to the background: keep the process alive for 2 minutes so a
+        // quick switch back does not cold-start the app.
+        if (!isFinishing) {
+            AppKeepAliveService.start(this)
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // When the user closes the app (swipe away or back), clear the saved
+        // navigation state so the next launch starts on the Home screen.
+        // When the system kills the process (Honor), isFinishing is false and
+        // the state is kept so the app resumes where it was.
+        if (isFinishing) {
+            getSharedPreferences("app_navigation_state", Context.MODE_PRIVATE)
+                .edit().clear().apply()
         }
     }
 

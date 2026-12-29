@@ -1,7 +1,10 @@
 package com.example.musamer.ui.reader
 
+import android.content.Context
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +38,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.platform.LocalContext
 import android.widget.Toast
 import com.example.musamer.data.remote.CombinedRoomRepository
+import com.example.musamer.data.remote.FilePickerKeepAliveService
 import com.example.musamer.data.remote.CloudLibraryProviderFactory
 import com.example.musamer.data.local.LocalReaderRepositories
 import com.example.musamer.data.local.ReaderDatabase
@@ -86,6 +90,7 @@ fun PdfReaderScreen(
     val sharedAnnotationRepository = cloudProvider?.sharedAnnotations
     val annotationRepository = repositories.annotations
     val scope = rememberCoroutineScope()
+    val preferences = remember(context) { context.getSharedPreferences("app_navigation_state", Context.MODE_PRIVATE) }
     var documentUri by rememberSaveable { mutableStateOf<String?>(null) }
     var pageNumber by rememberSaveable { mutableIntStateOf(0) }
     var requestedPage by rememberSaveable { mutableIntStateOf(0) }
@@ -94,9 +99,18 @@ fun PdfReaderScreen(
     var zoom by rememberSaveable { mutableIntStateOf(100) }
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var sessionLoaded by remember { mutableStateOf(false) }
+    // Holds a PDF URI picked while the system file picker was open. Stored here (always
+    // composed) so the result survives activity recreation on Honor/Huawei devices.
+    var pickedPdfUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val pdfPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) pickedPdfUri = uri.toString()
+    }
     // Start at Home on each app launch; the saved session is opened only on request.
-    var showHome by remember { mutableStateOf(true) }
-    var selectedRoomId by remember { mutableStateOf<String?>(null) }
+    var showHome by rememberSaveable { mutableStateOf(true) }
+    var selectedRoomId by rememberSaveable { mutableStateOf(preferences.getString("selectedRoomId", null)) }
+    LaunchedEffect(selectedRoomId) {
+        preferences.edit().putString("selectedRoomId", selectedRoomId).apply()
+    }
     var lastOpenedBookId by remember { mutableStateOf<String?>(null) }
     var activeBookId by remember { mutableStateOf<String?>(null) }
     var activeBookTitle by remember { mutableStateOf("") }
@@ -151,18 +165,27 @@ fun PdfReaderScreen(
                 val resumedUri = if (
                     savedSession.bookId?.startsWith(CombinedRoomRepository.SHARED_ID_PREFIX) == true
                 ) {
-                    roomRepository.resolveDocumentUri(
-                        "${CombinedRoomRepository.SHARED_DOCUMENT_PREFIX}${savedSession.bookId.orEmpty().removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)}"
-                    )
+                    // Resolve shared PDFs quietly. If the book is gone or the
+                    // token is stale, skip reopening instead of showing an error.
+                    try {
+                        roomRepository.resolveDocumentUri(
+                            "${CombinedRoomRepository.SHARED_DOCUMENT_PREFIX}${savedSession.bookId.orEmpty().removePrefix(CombinedRoomRepository.SHARED_ID_PREFIX)}"
+                        )
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        null
+                    }
                 } else {
                     savedSession.documentUri
                 }
-                documentUri = resumedUri
-                pageNumber = savedSession.currentPage
-                requestedPage = savedSession.currentPage
-                pageRequestId += 1
-                zoom = savedSession.zoom.coerceIn(50, 250)
-                lastOpenedBookId = savedSession.bookId
+                if (resumedUri != null) {
+                    documentUri = resumedUri
+                    pageNumber = savedSession.currentPage
+                    requestedPage = savedSession.currentPage
+                    pageRequestId += 1
+                    zoom = savedSession.zoom.coerceIn(50, 250)
+                    lastOpenedBookId = savedSession.bookId
+                }
             }
         } catch (error: Exception) {
             Toast.makeText(
@@ -174,6 +197,7 @@ fun PdfReaderScreen(
             sessionLoaded = true
         }
     }
+
 
     LaunchedEffect(
         readingProgressRepository,

@@ -55,8 +55,13 @@ class CombinedRoomRepository(
         if (cloud == null) local.refreshLibrary() else cloud.refreshLibrary()
     }
 
-    override suspend fun addBook(roomId: String, title: String, documentUri: String): ReadingBook =
-        repoForId(roomId).addBook(roomId, title, documentUri)
+    override suspend fun addBook(
+        roomId: String,
+        title: String,
+        documentUri: String,
+        onProgress: (Float) -> Unit
+    ): ReadingBook =
+        repoForId(roomId).addBook(roomId, title, documentUri, onProgress)
 
     override suspend fun removeBook(bookId: String) {
         repoForId(bookId).removeBook(bookId)

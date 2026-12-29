@@ -62,7 +62,8 @@ class LocalRoomRepository(private val readerDao: ReaderDao) : RoomRepository {
     override suspend fun addBook(
         roomId: String,
         title: String,
-        documentUri: String
+        documentUri: String,
+        onProgress: (Float) -> Unit
     ): ReadingBook {
         val book = RoomBookEntity(
             id = UUID.randomUUID().toString(),

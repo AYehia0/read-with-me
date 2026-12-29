@@ -17,6 +17,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -31,6 +33,7 @@ class SupabaseAuthRepository private constructor(
     private val client: io.github.jan.supabase.SupabaseClient,
     private val workerUrl: String = ""
 ) : AuthRepository {
+    private val refreshMutex = Mutex()
 
     override val state: Flow<AuthState> = client.auth.sessionStatus
         .mapLatest { status ->
@@ -53,6 +56,9 @@ class SupabaseAuthRepository private constructor(
         }
 
     override suspend fun signIn(email: String, password: String) {
+        // Clear any stale session left in storage from a previous account so the
+        // new sign-in cannot reuse another user's refresh token.
+        runCatching { client.auth.signOut() }
         client.auth.signInWith(Email) {
             this.email = email.trim()
             this.password = password
@@ -118,7 +124,7 @@ class SupabaseAuthRepository private constructor(
         val user = client.auth.currentUserOrNull()
             ?: error("Sign in before editing your profile")
         if (isWorkerConfigured()) {
-            val token = client.auth.currentAccessTokenOrNull()
+            val token = currentAccessToken()
                 ?: throw IllegalStateException("Sign in before editing your profile")
             withContext(Dispatchers.IO) {
                 val connection = java.net.URL("$workerUrl/v1/profile")
@@ -225,8 +231,52 @@ class SupabaseAuthRepository private constructor(
             .toMap()
     }
 
-    override suspend fun currentAccessToken(): String? =
-        client.auth.currentAccessTokenOrNull()
+    override suspend fun currentAccessToken(): String? {
+        // Make sure the session is loaded from storage before reading the token.
+        // After process death (Honor kill) the in-memory session is empty until
+        // awaitInitialization() completes.
+        client.auth.awaitInitialization()
+        var token = client.auth.currentAccessTokenOrNull()
+        if (token == null) {
+            // Session not found in memory; try reloading explicitly from storage.
+            runCatching { client.auth.loadFromStorage() }
+            token = client.auth.currentAccessTokenOrNull()
+        }
+        // Refresh when the token is missing or expired (or about to expire).
+        // currentAccessTokenOrNull() can return an expired token after a failed
+        // auto-refresh, which the Worker rejects with "Sign in is required."
+        if (token == null || isTokenExpiredOrExpiring(token)) {
+            refreshMutex.withLock {
+                val current = client.auth.currentAccessTokenOrNull()
+                if (current == null || isTokenExpiredOrExpiring(current)) {
+                    runCatching { client.auth.refreshCurrentSession() }
+                }
+            }
+            token = client.auth.currentAccessTokenOrNull()
+        }
+        return token
+    }
+
+    /** True when the JWT access token is expired or expires within 60 seconds. */
+    private fun isTokenExpiredOrExpiring(token: String): Boolean =
+        try {
+            val parts = token.split(".")
+            if (parts.size < 2) return true
+            val payloadBytes = android.util.Base64.decode(
+                parts[1],
+                android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+            )
+            val payload = org.json.JSONObject(String(payloadBytes, Charsets.UTF_8))
+            val exp = payload.optLong("exp", 0L)
+            if (exp <= 0L) return false
+            (System.currentTimeMillis() / 1000L) >= (exp - 60L)
+        } catch (error: Exception) {
+            false
+        }
+
+    override suspend fun refreshSession() {
+        runCatching { client.auth.refreshCurrentSession() }
+    }
 
     override suspend fun signOut() {
         client.auth.signOut()
@@ -238,7 +288,7 @@ class SupabaseAuthRepository private constructor(
     /** Reads the saved profile from the Worker, which has service access to profiles. */
     private suspend fun fetchWorkerProfile(): ProfileRecord? {
         if (!isWorkerConfigured()) return null
-        val token = client.auth.currentAccessTokenOrNull() ?: return null
+        val token = currentAccessToken() ?: return null
         return withContext(Dispatchers.IO) {
             runCatching {
                 val connection = java.net.URL("$workerUrl/v1/profile")

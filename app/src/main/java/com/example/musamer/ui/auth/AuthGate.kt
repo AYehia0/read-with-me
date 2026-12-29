@@ -129,16 +129,21 @@ fun AuthGate(
     }
     val authState by repository?.state?.collectAsState(initial = AuthState.Loading)
         ?: remember { mutableStateOf(AuthState.Unavailable("Supabase is not configured on this build.")) }
+    // Keep the last non-Loading state so a brief Loading on foreground resume
+    // does not flash the splash screen after the first successful load.
+    var lastStableAuthState by remember { mutableStateOf<AuthState?>(null) }
+    if (authState !is AuthState.Loading) {
+        lastStableAuthState = authState
+    }
+    val effectiveAuthState = if (authState is AuthState.Loading && lastStableAuthState != null) {
+        lastStableAuthState!!
+    } else {
+        authState
+    }
     val scope = rememberCoroutineScope()
     var offlineMode by rememberSaveable { mutableStateOf(false) }
     var profileOverride by remember { mutableStateOf<UserProfile?>(null) }
-    var startupDelayElapsed by rememberSaveable { mutableStateOf(false) }
     var isSettingNewPassword by rememberSaveable { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        delay(2_000)
-        startupDelayElapsed = true
-    }
 
     // A link from an email opens the app. Reset and confirmation use the same path.
     LaunchedEffect(recoveryUrl) {
@@ -156,16 +161,15 @@ fun AuthGate(
             onSetPassword = { newPassword -> repository.updatePassword(newPassword) },
             onDone = { isSettingNewPassword = false }
         )
-        !startupDelayElapsed -> LaunchSplashScreen()
         offlineMode || repository == null -> PdfReaderScreen(
             guestMode = true,
             darkTheme = darkTheme,
             onToggleTheme = onToggleTheme,
             onRequestSignIn = if (repository == null) null else { { offlineMode = false } }
         )
-        authState is AuthState.Loading -> LaunchSplashScreen()
-        authState is AuthState.SignedIn -> {
-            val currentProfile = (authState as AuthState.SignedIn).profile
+        effectiveAuthState is AuthState.Loading -> LaunchSplashScreen()
+        effectiveAuthState is AuthState.SignedIn -> {
+            val currentProfile = effectiveAuthState.profile
             val profile = profileOverride?.takeIf { it.id == currentProfile.id } ?: currentProfile
             PdfReaderScreen(
                 profile = profile,
@@ -186,7 +190,7 @@ fun AuthGate(
             )
         }
         else -> AuthScreen(
-            state = authState,
+            state = effectiveAuthState,
             darkTheme = darkTheme,
             onToggleTheme = onToggleTheme,
             onContinueOffline = { offlineMode = true },

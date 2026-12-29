@@ -33,7 +33,12 @@ interface RoomRepository {
     suspend fun refreshRoomBooks(roomId: String) = Unit
     /** Reloads the "My library" list of all books. */
     suspend fun refreshLibrary() = Unit
-    suspend fun addBook(roomId: String, title: String, documentUri: String): ReadingBook
+    suspend fun addBook(
+        roomId: String,
+        title: String,
+        documentUri: String,
+        onProgress: (Float) -> Unit = {}
+    ): ReadingBook
     suspend fun removeBook(bookId: String)
     suspend fun inviteRoomUser(
         roomId: String,

@@ -16,7 +16,8 @@ object CloudLibraryProviderFactory {
         return CloudflareWorkerLibraryProvider(
             context = context,
             workerUrl = normalizedUrl,
-            accessToken = { authRepository.currentAccessToken() }
+            accessToken = { authRepository.currentAccessToken() },
+            refreshAccessToken = { authRepository.refreshSession() }
         )
     }
 }

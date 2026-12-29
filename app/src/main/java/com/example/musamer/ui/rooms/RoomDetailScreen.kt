@@ -91,6 +91,7 @@ internal fun RoomDetailScreen(
     var roomNameDraft by remember(room.id) { mutableStateOf(room.name) }
     var bookToRemove by remember { mutableStateOf<ReadingBook?>(null) }
     var isUploading by remember(room.id) { mutableStateOf(false) }
+    var uploadProgress by remember(room.id) { mutableStateOf(0f) }
     suspend fun refreshRoomAccess() {
         if (!room.isShared) return
         roomMembers = repository.listRoomMembers(room.id)
@@ -130,15 +131,19 @@ internal fun RoomDetailScreen(
                 )
             }
             isUploading = true
+            uploadProgress = 0f
             scope.launch {
                 try {
                     val title = withContext(Dispatchers.IO) { documentDisplayName(context, uri) }
-                    repository.addBook(room.id, title, uri.toString())
+                    repository.addBook(room.id, title, uri.toString()) { progress ->
+                        uploadProgress = progress
+                    }
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
                     showRoomError(context, error.message ?: "The PDF could not be added.")
                 } finally {
                     isUploading = false
+                    uploadProgress = 0f
                 }
             }
         }
@@ -191,7 +196,7 @@ internal fun RoomDetailScreen(
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                     icon = { if (isUploading) CircularProgressIndicator(Modifier.size(24.dp)) else Icon(painterResource(R.drawable.ic_add), contentDescription = null) },
-                    text = { if (isUploading) Text("Uploading PDF...") else Text("Add PDF") }
+                    text = { if (isUploading) Text("Uploading PDF... ${ (uploadProgress * 100).toInt() }%") else Text("Add PDF") }
                 )
             }
         }
@@ -257,13 +262,30 @@ internal fun RoomDetailScreen(
                                         invitePermissions = RoomPermissions.NONE
                                         inviteError = null
                                         showInviteDialog = true
-                                    }) { Text("Invite by username") }
-                                }
-                                TextButton(onClick = {
-                                    runRoomAction("Room members could not be refreshed.") {
-                                        refreshRoomAccess()
+                                    }) {
+                                        Icon(
+                                            painter = painterResource(R.drawable.ic_add),
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Add Member")
                                     }
-                                }) { Text("Refresh") }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        runRoomAction("Room members could not be refreshed.") {
+                                            refreshRoomAccess()
+                                        }
+                                    },
+                                    modifier = Modifier.semantics { contentDescription = "Refresh members" }
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_sync),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
                             roomMembers.forEach { member ->
                                 Row(
@@ -445,18 +467,6 @@ internal fun RoomDetailScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            IconButton(
-                                onClick = { /* Sync will be added later. */ },
-                                modifier = Modifier.semantics {
-                                    contentDescription = "Sync ${book.title}"
-                                }
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_sync),
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                             if (book.canRemove) {
