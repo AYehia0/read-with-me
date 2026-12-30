@@ -11,12 +11,14 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
@@ -130,16 +132,16 @@ class PageCommentsSheetTest {
     }
 
     @Test
-    fun onlyOwnCommentsAreOnTheRightWithAMenu() {
+    fun onlyOwnCommentsAreOnTheRightAndHaveAMenu() {
         comments[1] = comment(2, "Nour", "Yes", canEdit = true)
         showSheet()
         val other = compose.onNodeWithText("Can we talk about this part on Friday?")
             .fetchSemanticsNode().boundsInRoot
         val own = compose.onNodeWithText("Yes").fetchSemanticsNode().boundsInRoot
-        val menu = compose.onNodeWithContentDescription("Comment options")
-            .fetchSemanticsNode().boundsInRoot
         assertTrue(own.left > other.left && own.right > other.right)
-        assertTrue(menu.right <= own.left)
+        compose.onNodeWithText("Can we talk about this part on Friday?")
+            .performTouchInput { longClick() }
+        compose.onNodeWithText("Delete").assertDoesNotExist()
     }
 
     @Test
@@ -148,6 +150,32 @@ class PageCommentsSheetTest {
         showSheet()
         compose.onNodeWithText("Yes").performTouchInput { longClick() }
         compose.onNodeWithText("Delete").assertIsDisplayed()
+    }
+
+    @Test
+    fun flingingToTheEndOfALongCommentDoesNotMoveTheSheet() {
+        showSheet()
+        compose.onNodeWithText("Show more").performClick()
+        compose.waitForIdle()
+        fun titleY() = compose.onNodeWithText("Page 24 comments").fetchSemanticsNode().positionInWindow.y
+        val restingY = titleY()
+        compose.mainClock.autoAdvance = false
+        repeat(4) {
+            compose.onNode(hasScrollToIndexAction()).performTouchInput { swipeUp(durationMillis = 60) }
+            repeat(60) {
+                compose.mainClock.advanceTimeByFrame()
+                assertEquals(restingY, titleY(), 1f)
+            }
+        }
+        // The same fling, started on the title instead of the list, has to settle.
+        compose.onNodeWithText("Page 24 comments").performTouchInput {
+            swipe(center, center.copy(y = center.y - 400f), durationMillis = 60)
+        }
+        repeat(120) { compose.mainClock.advanceTimeByFrame() }
+        repeat(30) {
+            compose.mainClock.advanceTimeByFrame()
+            assertEquals(restingY, titleY(), 1f)
+        }
     }
 
     @Test
@@ -183,7 +211,7 @@ class PageCommentsSheetTest {
     @Test
     fun editingALongCommentKeepsSaveVisible() {
         showSheet()
-        compose.onNodeWithContentDescription("Comment options").performClick()
+        compose.onNodeWithText(longText).performTouchInput { longClick() }
         compose.onNodeWithText("Delete").assertIsDisplayed()
         compose.onNodeWithText("Edit").performClick()
         compose.waitForIdle()
