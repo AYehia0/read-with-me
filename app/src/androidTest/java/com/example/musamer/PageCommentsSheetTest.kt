@@ -6,14 +6,19 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.musamer.domain.model.PageComment
@@ -21,6 +26,7 @@ import com.example.musamer.ui.reader.PageCommentsSheet
 import com.example.musamer.ui.theme.AppearanceState
 import com.example.musamer.ui.theme.MusamerTheme
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,7 +38,7 @@ class PageCommentsSheetTest {
 
     private val longText = (1..60).joinToString("\n") { "Line $it of a long comment" }
     private val comments = mutableStateListOf(
-        comment(1, "Omar", "Can we talk about this part on Friday?", quote = "highlight it or leave a comment"),
+        comment(1, "Omar", "Can we talk about this part on Friday?", quote = "highlight it or leave a comment", minutesAgo = 5),
         comment(2, "Nour", longText, canEdit = true)
     )
 
@@ -41,11 +47,15 @@ class PageCommentsSheetTest {
         author: String,
         text: String,
         quote: String? = null,
-        canEdit: Boolean = false
-    ) = PageComment(
-        id, "shared://b1", 0, quote, text, id, id, null,
-        isShared = true, canEdit = canEdit, authorDisplayName = author, authorUsername = author.lowercase()
-    )
+        canEdit: Boolean = false,
+        minutesAgo: Int = 0
+    ): PageComment {
+        val createdAt = System.currentTimeMillis() - minutesAgo * 60_000L
+        return PageComment(
+            id, "shared://b1", 0, quote, text, createdAt, createdAt, null,
+            isShared = true, canEdit = canEdit, authorDisplayName = author, authorUsername = author.lowercase()
+        )
+    }
 
     private fun showSheet() {
         val preferences = InstrumentationRegistry.getInstrumentation().targetContext
@@ -111,6 +121,35 @@ class PageCommentsSheetTest {
     }
 
     @Test
+    fun commentsShowWhenTheyWereAdded() {
+        showSheet()
+        compose.onNodeWithText("5 min ago").assertIsDisplayed()
+        compose.onNodeWithText("Just now").assertIsDisplayed()
+    }
+
+    @Test
+    fun arabicCommentsReadFromTheRight() {
+        val arabic = "هل نناقش هذا الجزء يوم الجمعة؟"
+        comments += comment(3, "Yara", arabic, quote = "مجموعة زاد للنشر")
+        showSheet()
+        val layouts = mutableListOf<TextLayoutResult>()
+        compose.onNodeWithText(arabic).performScrollTo()
+            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertEquals(ResolvedTextDirection.Rtl, layouts.single().getParagraphDirection(0))
+    }
+
+    @Test
+    fun anEmptyPageOpensAShortSheet() {
+        comments.clear()
+        showSheet()
+        compose.onNodeWithText("No comments on this page yet.").assertIsDisplayed()
+        val title = compose.onNodeWithText("Page 24 comments").fetchSemanticsNode()
+        val screenHeight = InstrumentationRegistry.getInstrumentation().targetContext
+            .resources.displayMetrics.heightPixels
+        assertTrue(title.positionInWindow.y > screenHeight * 0.6f)
+    }
+
+    @Test
     fun aLongDraftKeepsAddVisibleAndIsLimited() {
         showSheet()
         compose.onNode(hasSetTextAction()).performTextReplacement("word\n".repeat(500))
@@ -121,6 +160,8 @@ class PageCommentsSheetTest {
     @Test
     fun editingALongCommentKeepsSaveVisible() {
         showSheet()
+        compose.onNodeWithContentDescription("Comment options").performClick()
+        compose.onNodeWithText("Delete").assertIsDisplayed()
         compose.onNodeWithText("Edit").performClick()
         compose.waitForIdle()
         compose.onNodeWithText("Save").assertIsDisplayed()
