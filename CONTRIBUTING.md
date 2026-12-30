@@ -32,6 +32,8 @@ The changelog is generated from commit messages, so start each one with a type:
 
 A scope is optional: `fix(reader): keep zoom after rotation`. Run `./scripts/changelog.sh` to preview the unreleased section.
 
+To describe a bigger change in your own words, add it to `CHANGELOG.md` under `## Unreleased` and `### Highlights`. The release script moves those notes into the new version.
+
 ## Releases
 
 1. On `master`, run `./scripts/release.sh 0.4.0`. It updates the version and `CHANGELOG.md`, commits, and tags. It does not push.

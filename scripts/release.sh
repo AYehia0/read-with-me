@@ -22,6 +22,9 @@ toml=gradle/libs.versions.toml
 code="$(sed -n 's/^appVersionCode = "\(.*\)"/\1/p' "$toml")"
 # Changelog first: if it fails, no version has changed.
 scripts/changelog.sh --unreleased --tag "v$version" --prepend CHANGELOG.md
+# Hand-written notes under "## Unreleased" become part of the new version's section.
+sed -i.bak '/^## Unreleased$/d' CHANGELOG.md
+rm CHANGELOG.md.bak
 sed -i.bak -e "s/^appVersionName = .*/appVersionName = \"$version\"/" \
     -e "s/^appVersionCode = .*/appVersionCode = \"$((code + 1))\"/" "$toml"
 rm "$toml.bak"

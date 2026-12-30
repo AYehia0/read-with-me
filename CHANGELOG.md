@@ -3,6 +3,19 @@
 Release sections are generated from commit messages by `scripts/release.sh`. The notes for v03 and
 earlier were written by hand.
 
+## Unreleased
+
+### Highlights
+
+- Redesigned the app on Material 3, with new green light and dark themes. Profile now has System, Light and Dark, and optional wallpaper colors on Android 12 and newer.
+- Rooms opens with a "Continue reading" card and shows how many books each room has. Rooms and the library show reading progress on every book.
+- The reader has one floating bar for pages, zoom and drawing.
+- Page comments are chat bubbles with quoted text and dates. Hold your own comment to edit or delete it. Long comments collapse, and Arabic and other right-to-left text is laid out correctly.
+- Fixed books that reopened on page 1 and lost the saved page.
+- Fixed missing rename and delete buttons for rooms stored on the device.
+- New books no longer have ".pdf" at the end of their title.
+- Debug builds install beside the release app as "Musamer Debug".
+
 ## Up to v03
 
 ### Done
