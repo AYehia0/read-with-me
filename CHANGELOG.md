@@ -1,8 +1,9 @@
 # Changelog
 
-This file tracks completed milestones, recent work, and upcoming tasks for Musamer.
+Release sections are generated from commit messages by `scripts/release.sh`. The notes for v03 and
+earlier were written by hand.
 
-## Unreleased
+## Up to v03
 
 ### Done
 
@@ -103,7 +104,6 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 - Scope comment marker taps to highlight/scroll to the anchored comment, and improve quote matching beyond the first 18 alphanumeric characters.
 - Split `HomeScreen.kt` (~830 lines) into `HomeScreen.kt` and `RoomDetailScreen.kt` if it continues to grow.
 - Add resend-confirmation-email action and configure custom SMTP in Supabase (default SMTP is restricted to team addresses and rate-limited).
-- Support `adb` lookup via `ANDROID_HOME` / `local.properties` inside `scripts/build-and-install-debug.sh`.
 
 #### Collaborative backend & sync (per `requirement.md`)
 - Set up Flyway configuration and versioned SQL migrations for `rooms`, `room_members`, `invitations` (hashed codes, expiry, max uses, revoke), `books`, `highlights`, `comments` (`SHARED`/`PRIVATE` visibility), `notes`, and `reading_progress` (`is_shared`).
@@ -114,7 +114,6 @@ This file tracks completed milestones, recent work, and upcoming tasks for Musam
 
 #### Quality & distribution
 - Add unit and instrumented tests (Room migrations, zoom math, cache behavior, sync & RLS rules).
-- Rebuild `dist/Musamer-v01.apk` from latest changes and add a GitHub Actions release workflow if publishing APKs.
 
 ---
 
