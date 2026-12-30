@@ -577,9 +577,11 @@ fun PdfReaderScreen(
             currentUserDisplayName = profile?.displayName.orEmpty(),
             currentUserUsername = profile?.username.orEmpty(),
             commentDraft = commentDraft,
+            quotedText = commentAnchorText,
             editingCommentId = editingCommentId,
             editCommentDraft = editCommentDraft,
             onCommentDraftChange = { commentDraft = it },
+            onRemoveQuote = { commentAnchorText = null },
             onEditCommentDraftChange = { editCommentDraft = it },
             onStartEditing = { comment ->
                 editCommentDraft = comment.content
@@ -609,7 +611,6 @@ fun PdfReaderScreen(
                         )
                         commentDraft = ""
                         commentAnchorText = null
-                        commentDialogVisible = false
                     }
                 }
             },

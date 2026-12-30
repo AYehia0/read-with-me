@@ -81,3 +81,9 @@ internal val EvergreenDark = darkColorScheme(
     inverseOnSurface = Color(0xFF2B322F),
     inversePrimary = Color(0xFF0C6B59)
 )
+
+// Highlighter colors for text quoted from a page. Material has no yellow role.
+internal val QuoteHighlightLight = Color(0xFFFFF0B3)
+internal val OnQuoteHighlightLight = Color(0xFF3A3000)
+internal val QuoteHighlightDark = Color(0xFF4A3F0A)
+internal val OnQuoteHighlightDark = Color(0xFFF8E287)
