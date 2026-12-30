@@ -3,9 +3,12 @@ package com.example.musamer.ui.reader
 import android.text.format.DateFormat as AndroidDateFormat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,10 +17,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -32,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -53,14 +60,18 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -164,7 +175,7 @@ internal fun PageCommentsSheet(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
-                    contentPadding = PaddingValues(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     itemsIndexed(commentsOnPage, key = { _, comment -> comment.id }) { index, comment ->
@@ -249,6 +260,10 @@ internal fun PageCommentsSheet(
     }
 }
 
+/**
+ * A chat bubble. Only authors can edit a comment, so editable comments are the reader's own:
+ * they sit on the right, with a menu beside them.
+ */
 @Composable
 private fun CommentRow(
     comment: PageComment,
@@ -264,52 +279,113 @@ private fun CommentRow(
     onRequestDelete: () -> Unit,
     onCollapse: () -> Unit
 ) {
-    val (avatarColor, avatarContentColor) = avatarColors(avatarColorIndex)
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        InitialsAvatar(
-            name = author.displayName,
-            modifier = Modifier
-                .clip(CircleShape)
-                .clickable(onClickLabel = "View profile", onClick = onAuthorClick),
-            size = 32.dp,
-            textStyle = MaterialTheme.typography.titleSmall,
-            containerColor = avatarColor,
-            contentColor = avatarContentColor
-        )
-        Column(Modifier.weight(1f)) {
-            CommentHeader(
-                authorName = author.displayName,
-                comment = comment,
-                showMenu = comment.canEdit && editDraft == null,
+    val quote = comment.anchorText?.takeIf(String::isNotBlank)
+    if (editDraft != null) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            quote?.let { QuotedText(it) }
+            CommentEditor(editDraft, maxLength, onEditDraftChange, onCancelEditing, onSaveEdit)
+        }
+        return
+    }
+
+    val isOwn = comment.canEdit
+    val date = commentDateLabel(comment)
+    var menuExpanded by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, if (isOwn) Alignment.End else Alignment.Start)
+    ) {
+        if (isOwn) {
+            CommentMenu(
+                expanded = menuExpanded,
+                onExpandedChange = { menuExpanded = it },
                 onEdit = onStartEditing,
                 onDelete = onRequestDelete
             )
-            Column(
-                modifier = Modifier.padding(end = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                comment.anchorText?.takeIf(String::isNotBlank)?.let { QuotedText(it) }
-                if (editDraft != null) {
-                    CommentEditor(editDraft, maxLength, onEditDraftChange, onCancelEditing, onSaveEdit)
-                } else {
-                    CommentText(comment.content, onCollapse)
-                }
+        } else {
+            val (avatarColor, avatarContentColor) = avatarColors(avatarColorIndex)
+            InitialsAvatar(
+                name = author.displayName,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .clickable(onClickLabel = "View profile", onClick = onAuthorClick),
+                size = 32.dp,
+                textStyle = MaterialTheme.typography.titleSmall,
+                containerColor = avatarColor,
+                contentColor = avatarContentColor
+            )
+        }
+        Column(
+            modifier = Modifier.weight(1f, fill = false).widthIn(max = 320.dp),
+            horizontalAlignment = if (isOwn) Alignment.End else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            CommentBubble(isOwn = isOwn, onLongPress = { menuExpanded = true }) {
+                quote?.let { QuotedText(it) }
+                CommentText(comment.content, onCollapse)
             }
+            Text(
+                text = if (isOwn) date else "${author.displayName} · $date",
+                modifier = Modifier.padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
 
-/** The author, the date, and a menu for people who can change the comment. */
 @Composable
-private fun CommentHeader(
-    authorName: String,
-    comment: PageComment,
-    showMenu: Boolean,
-    onEdit: () -> Unit,
-    onDelete: () -> Unit
+private fun CommentBubble(
+    isOwn: Boolean,
+    onLongPress: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit
 ) {
+    val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    val openMenu by rememberUpdatedState(onLongPress)
+    // The small corner points at the author's side.
+    val shape = if (isOwn) {
+        RoundedCornerShape(20.dp, 4.dp, 20.dp, 20.dp)
+    } else {
+        RoundedCornerShape(4.dp, 20.dp, 20.dp, 20.dp)
+    }
+    Surface(
+        shape = shape,
+        color = if (isOwn) colors.primaryContainer else colors.surfaceContainerHigh,
+        contentColor = if (isOwn) colors.onPrimaryContainer else colors.onSurface
+    ) {
+        Column(
+            modifier = Modifier
+                .then(
+                    if (isOwn) {
+                        // A shortcut. The menu button does the same for everyone.
+                        Modifier.pointerInput(Unit) {
+                            detectTapGestures(
+                                onLongPress = {
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    openMenu()
+                                }
+                            )
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(horizontal = 12.dp, vertical = 8.dp)
+                // As wide as the longest line, so right-to-left text can start at the right edge.
+                .width(IntrinsicSize.Max),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            content = content
+        )
+    }
+}
+
+@Composable
+private fun commentDateLabel(comment: PageComment): String {
     val context = LocalContext.current
-    val date = remember(comment.createdAt, comment.updatedAt) {
+    return remember(comment.createdAt, comment.updatedAt) {
         val added = commentDate(
             createdAt = comment.createdAt,
             now = System.currentTimeMillis(),
@@ -317,36 +393,18 @@ private fun CommentHeader(
         )
         if (comment.updatedAt - comment.createdAt > EDITED_AFTER_MS) "$added · Edited" else added
     }
-    Row(
-        modifier = Modifier.heightIn(min = 32.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = authorName,
-                modifier = Modifier.weight(1f, fill = false),
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = date,
-                modifier = Modifier.padding(start = 8.dp),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1
-            )
-        }
-        if (showMenu) CommentMenu(onEdit, onDelete)
-    }
 }
 
 @Composable
-private fun CommentMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
+private fun CommentMenu(
+    expanded: Boolean,
+    onExpandedChange: (Boolean) -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
     Box {
         // The icon is compact. Compose still gives it a 48 dp touch area.
-        IconButton(onClick = { expanded = true }, modifier = Modifier.size(32.dp)) {
+        IconButton(onClick = { onExpandedChange(true) }, modifier = Modifier.size(32.dp)) {
             Icon(
                 painter = painterResource(R.drawable.ic_more_vert),
                 contentDescription = "Comment options",
@@ -354,12 +412,12 @@ private fun CommentMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
                 tint = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+        DropdownMenu(expanded = expanded, onDismissRequest = { onExpandedChange(false) }) {
             DropdownMenuItem(
                 text = { Text("Edit") },
                 leadingIcon = { Icon(painterResource(R.drawable.ic_draw), contentDescription = null) },
                 onClick = {
-                    expanded = false
+                    onExpandedChange(false)
                     onEdit()
                 }
             )
@@ -371,7 +429,7 @@ private fun CommentMenu(onEdit: () -> Unit, onDelete: () -> Unit) {
                     leadingIconColor = MaterialTheme.colorScheme.error
                 ),
                 onClick = {
-                    expanded = false
+                    onExpandedChange(false)
                     onDelete()
                 }
             )
@@ -403,7 +461,7 @@ private fun CommentText(content: String, onCollapse: () -> Unit) {
                 }
                 .padding(vertical = 6.dp),
             style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.primary
+            fontWeight = FontWeight.Bold
         )
     }
 }

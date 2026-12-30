@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.style.ResolvedTextDirection
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -123,8 +125,29 @@ class PageCommentsSheetTest {
     @Test
     fun commentsShowWhenTheyWereAdded() {
         showSheet()
-        compose.onNodeWithText("5 min ago").assertIsDisplayed()
+        compose.onNodeWithText("Omar · 5 min ago").assertIsDisplayed()
         compose.onNodeWithText("Just now").assertIsDisplayed()
+    }
+
+    @Test
+    fun onlyOwnCommentsAreOnTheRightWithAMenu() {
+        comments[1] = comment(2, "Nour", "Yes", canEdit = true)
+        showSheet()
+        val other = compose.onNodeWithText("Can we talk about this part on Friday?")
+            .fetchSemanticsNode().boundsInRoot
+        val own = compose.onNodeWithText("Yes").fetchSemanticsNode().boundsInRoot
+        val menu = compose.onNodeWithContentDescription("Comment options")
+            .fetchSemanticsNode().boundsInRoot
+        assertTrue(own.left > other.left && own.right > other.right)
+        assertTrue(menu.right <= own.left)
+    }
+
+    @Test
+    fun holdingAnOwnCommentOpensTheMenu() {
+        comments[1] = comment(2, "Nour", "Yes", canEdit = true)
+        showSheet()
+        compose.onNodeWithText("Yes").performTouchInput { longClick() }
+        compose.onNodeWithText("Delete").assertIsDisplayed()
     }
 
     @Test
