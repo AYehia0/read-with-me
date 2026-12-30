@@ -5,6 +5,8 @@ import android.graphics.Paint
 import android.graphics.pdf.PdfDocument as PdfWriter
 import android.net.Uri
 import android.util.Size
+import android.view.View
+import android.view.ViewGroup
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.click
+import androidx.core.view.children
 import androidx.pdf.SandboxedPdfLoader
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
@@ -34,6 +37,7 @@ import com.example.musamer.domain.repository.AnnotationRepository
 import com.example.musamer.domain.repository.CommentRepository
 import com.example.musamer.ui.reader.CachedPdfDocument
 import com.example.musamer.ui.reader.PdfDocument
+import com.example.musamer.ui.reader.ReaderPdfView
 import com.example.musamer.ui.reader.decodePoints
 import com.example.musamer.ui.theme.AppearanceState
 import com.example.musamer.ui.theme.MusamerTheme
@@ -164,6 +168,12 @@ class PdfReaderTest {
         compose.onNodeWithTag("reader").performTouchInput(block)
     }
 
+    private fun readerView(): ReaderPdfView {
+        fun find(view: View): ReaderPdfView? = view as? ReaderPdfView
+            ?: (view as? ViewGroup)?.children?.firstNotNullOfOrNull(::find)
+        return checkNotNull(find(compose.activity.window.decorView))
+    }
+
     private fun redPixels(): Int {
         val shot = InstrumentationRegistry.getInstrumentation()
             .uiAutomation.takeScreenshot().copy(Bitmap.Config.ARGB_8888, false)
@@ -193,6 +203,20 @@ class PdfReaderTest {
         compose.runOnIdle { requestedPage = 0; request++ }
         settle()
         assertEquals(0, pages.last())
+    }
+
+    @Test
+    fun keepsTheSavedZoomWhenOpeningAndChangingPages() {
+        zoom = 200
+        requestedPage = 5
+        openReader()
+        assertEquals(200f, readerView().zoomPercent, 1f)
+        assertTrue("Reported $pages", pages.all { it == 5 })
+        compose.runOnIdle { requestedPage = 6; request++ }
+        settle()
+        assertEquals(6, pages.last())
+        assertEquals(6, readerView().firstVisiblePage)
+        assertEquals(200f, readerView().zoomPercent, 1f)
     }
 
     @Test

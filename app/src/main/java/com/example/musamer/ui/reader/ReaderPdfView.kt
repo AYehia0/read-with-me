@@ -115,7 +115,7 @@ internal class ReaderPdfView(context: Context) : PdfView(context) {
             pdfDocument = document
             updateZoomLimits()
             zoom = (fitZoom() * zoomPercent / 100f).coerceIn(minZoom, maxZoom)
-            scrollToPage(page)
+            showPage(page)
         }
         if (width > 0) start() else opening = start
     }
@@ -135,9 +135,19 @@ internal class ReaderPdfView(context: Context) : PdfView(context) {
         val target = page.coerceIn(0, document.pageCount - 1)
         pinnedPage = target
         // Not opened yet: the opening step scrolls to its own page first.
-        if (pdfDocument == null) post { if (pdfDocument != null) scrollToPage(target) }
-        else scrollToPage(target)
+        if (pdfDocument == null) post { if (pdfDocument != null) showPage(target) }
+        else showPage(target)
         reportPage(target)
+    }
+
+    /**
+     * Shows [page] at the current zoom. [scrollToPage] would reset the zoom to the page's width.
+     * A page that fits is centered. A taller one starts at its top.
+     */
+    private fun showPage(page: Int) {
+        val size = cachedDocument?.let { it.pageSize(page) ?: it.pageSize(0) } ?: return
+        val middle = minOf(size.height.toFloat(), height / zoom) / 2f
+        scrollToPosition(PdfPoint(page, size.width / 2f, middle))
     }
 
     val zoomPercent: Float get() = zoom / fitZoom() * 100f

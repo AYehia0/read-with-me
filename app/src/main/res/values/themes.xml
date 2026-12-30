@@ -14,7 +14,6 @@
     <!-- Colors for the PDF viewer's own controls, such as the scroll handle. -->
     <style name="Theme.Musamer.Pdf.Light" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">#0C6B59</item>
-        <item name="colorPrimaryFixedDim">#86D6BF</item>
         <item name="colorOnPrimary">#FFFFFF</item>
         <item name="colorSecondaryContainer">#CDE9DE</item>
         <item name="colorSurface">#F5FBF7</item>
@@ -26,7 +25,6 @@
     </style>
     <style name="Theme.Musamer.Pdf.Dark" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">#86D6BF</item>
-        <item name="colorPrimaryFixedDim">#86D6BF</item>
         <item name="colorOnPrimary">#00382D</item>
         <item name="colorSecondaryContainer">#334C44</item>
         <item name="colorSurface">#0E1513</item>
